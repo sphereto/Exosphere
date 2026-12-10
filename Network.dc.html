@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Network</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.app{height:100vh;overflow:hidden;background:#000;color:#e6edf3;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;font-size:14px;padding:20px;box-sizing:border-box}
+.wrap{max-width:1280px;height:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.card{background:#09090a;border:1px solid #3a3f46;border-radius:22px;box-shadow:0 24px 60px -20px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.02) inset}
+.mono{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+.tabs{display:flex;padding:0 12px;border-top:1px solid #3a3f46;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs a{position:relative;flex:1 1 0;min-width:max-content;justify-content:center;display:flex;align-items:center;padding:14px 10px;color:#c9d1d9;text-decoration:none;white-space:nowrap;min-height:20px}
+.tabs a:hover{color:#fff}.tabs a.on{color:#fff;font-weight:600}
+.tabs a.on:after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;border-radius:2px;background:#f0f6fc}
+.btn{min-height:44px;padding:0 20px;border-radius:14px;border:1px solid #4a4f57;background:#121214;color:#e6edf3;font:600 14px -apple-system,"Segoe UI",sans-serif;cursor:pointer}
+.btn:hover{background:#1b1b1e;border-color:#6b7280}
+.btn.go{border-color:#f0f6fc;color:#010409;background:#f0f6fc}.btn.go:hover{background:#d0d7de;border-color:#d0d7de}
+.btn.sm{min-height:36px;padding:0 14px;border-radius:10px;font-size:13px}
+.lbl{color:#8b949e;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+.bar{height:8px;border-radius:4px;background:#17171a;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px;background:#f0f6fc}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr);gap:16px;flex:1;min-height:0}
+.col{display:flex;flex-direction:column;gap:16px;min-height:0}
+.pane{display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.ch{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid #3a3f46;font-weight:600}
+.scroll{flex:1;min-height:0;overflow:auto}
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{text-align:left;padding:12px 20px;color:#8b949e;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;border-bottom:1px solid #3a3f46;white-space:nowrap}
+.tbl td{padding:11px 20px;border-bottom:1px solid #26292f;white-space:nowrap}
+.tbl tr:last-child td{border-bottom:0}.tbl td.m{color:#8b949e}.tbl td.r{text-align:right}
+.pad{padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.fld{display:flex;flex-direction:column;gap:6px}.fld label{color:#8b949e;font-size:12px;font-weight:600}
+.inp{min-height:44px;padding:0 14px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0;box-sizing:border-box;width:100%}
+.inp:focus{border-color:#f0f6fc}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;border:1px solid #4a4f57;color:#c9d1d9;font-size:12px;font-weight:600}
+.pill.ok{background:rgba(63,185,80,.14);border-color:rgba(63,185,80,.4);color:#56d364}
+.ic{display:inline-block;width:14px;height:12px;margin-right:12px;border-radius:3px;border:1.5px solid #8b949e;vertical-align:-1px}.ic.d{background:#8b949e}
+.chk{display:flex;align-items:center;gap:10px;min-height:32px;color:#c9d1d9}.chk input{width:16px;height:16px;accent-color:#f0f6fc}
+.step{display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid #30353c;border-radius:14px;background:#000}
+.step b{width:24px;height:24px;border-radius:50%;background:#1a1a1d;border:1px solid #4a4f57;display:flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+@media (max-width:1100px){.app{height:auto;min-height:100vh;overflow:visible}.wrap{height:auto}.grid{grid-template-columns:1fr;grid-template-rows:none}}
+@media (max-width:760px){.app{padding:12px}.search{display:none!important}}
+</style>
+</helmet>
+<div class="app">
+<div class="wrap">
+<header class="card" style="overflow:hidden">
+<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
+<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
+<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none">alex.m</a><span style="color:#7d8590">/</span><strong>survival-smp</strong></nav>
+<div style="flex:1"></div>
+<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
+<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+</div>
+<nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a class="on" href="#">Network</a><a href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
+</header>
+<section class="card" style="display:flex;align-items:center;gap:40px;flex-wrap:wrap;padding:14px 24px"><span class="lbl">Connection</span><div style="display:flex;flex-direction:column;gap:2px"><span style="color:#8b949e;font-size:12px">Address</span><span class="mono" style="font-size:16px">play.survivalsmp.net</span></div><div style="display:flex;flex-direction:column;gap:2px"><span style="color:#8b949e;font-size:12px">Port</span><span class="mono" style="font-size:16px">25565</span></div><div style="display:flex;flex-direction:column;gap:2px"><span style="color:#8b949e;font-size:12px">Allocations</span><span class="mono" style="font-size:16px">3 of 5</span></div></section>
+<div class="grid" style="grid-template-columns:1fr"><section class="card pane"><div class="ch"><span><span>Allocations</span></span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm go" type="button">Add allocation</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>IP address</th><th>Port</th><th>Alias</th><th>Notes</th><th></th></tr></thead><tbody><tr><td><span class="mono">203.0.113.24</span></td><td><span class="mono">25565</span></td><td class="m">play.survivalsmp.net</td><td><span class="pill ok">Primary</span></td><td></td></tr><tr><td><span class="mono">203.0.113.24</span></td><td><span class="mono">25566</span></td><td class="m">—</td><td class="m">Dynmap</td><td class="r"><button class="btn sm" type="button">Make primary</button></td></tr><tr><td><span class="mono">203.0.113.24</span></td><td><span class="mono">25575</span></td><td class="m">—</td><td class="m">RCON</td><td class="r"><button class="btn sm" type="button">Make primary</button></td></tr></tbody></table></div></section></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
