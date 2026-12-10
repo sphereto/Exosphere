@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/exosphere-core", "crates/exosphere-supervisor", "crates/exosphere-poc"]
+members = ["crates/exosphere-core", "crates/exosphere-supervisor", "crates/exosphere-poc", "crates/exosphere-auth", "crates/exosphere-store"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,16 @@
+[package]
+name = "exosphere-store"
+description = "SQLite storage and the sign-in flow for Exosphere Panel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+exosphere-auth = { path = "../exosphere-auth" }
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+thiserror = "2"
+
+[dev-dependencies]
+rusqlite = "0.40.2"
+tempfile = "3.27.0"
