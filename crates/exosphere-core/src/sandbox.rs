@@ -260,4 +260,32 @@ mod tests {
             SandboxError::ReparsePoint(_)
         ));
     }
+
+    /// Junctions are the Windows way to escape a folder without admin rights,
+    /// so this is the check that matters on the real filesystem (NTFS).
+    #[cfg(windows)]
+    #[test]
+    fn resolve_refuses_junctions_pointing_outside() {
+        use std::os::windows::process::CommandExt;
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.txt"), "x").unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let link = root.path().join("link");
+        let status = std::process::Command::new("cmd")
+            .raw_arg(format!(
+                "/C mklink /J \"{}\" \"{}\"",
+                link.display(),
+                outside.path().display()
+            ))
+            .output()
+            .expect("cmd runs");
+        assert!(status.status.success(), "mklink failed: {status:?}");
+
+        let err = resolve(root.path(), "link/secret.txt").unwrap_err();
+        assert!(matches!(err, SandboxError::ReparsePoint(_)), "{err:?}");
+        assert!(matches!(
+            resolve(root.path(), "link").unwrap_err(),
+            SandboxError::ReparsePoint(_)
+        ));
+    }
 }
