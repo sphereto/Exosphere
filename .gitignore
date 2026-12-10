@@ -1,2 +1,18 @@
 /target
 *.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Rust formatter backups
+**/*.rs.bk

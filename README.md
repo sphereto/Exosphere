@@ -18,7 +18,7 @@ This repository holds the **step 1 proof of concept**, not the panel yet.
 | `exosphere-supervisor` | Runs one server: console ring buffer, safe command sending, clean stop then tree kill, Job Object limits on Windows |
 | `exosphere-poc` | Runs one server and streams its console over a WebSocket, checking permissions on every message |
 
-## Try it
+## Getting started (install and usage)
 
 ```text
 set EXO_POC_ADMIN_TOKEN=<random, 16+ characters>
@@ -34,15 +34,32 @@ commands. Ctrl-C stops the server cleanly. The WebSocket is
 `ws://127.0.0.1:8750/console?token=...`; it only binds to loopback and has no
 sign-in beyond the token, so it is a test tool, not something to expose.
 
+## Download
+
+Windows builds are produced by CI, so you do not need to compile anything
+yourself: open the **Actions** tab, run the **build** workflow, and download the
+zip from the run's artifacts. Pushing a tag such as `v0.1.0` also publishes it
+as a GitHub release. The zip includes a SHA-256 file to check the download.
+
 ## What is verified
 
 - **Linux, automated:** 39 core tests, 6 supervisor unit tests, 9 supervisor
   process tests, 11 WebSocket and permission tests. All pass; the suite was
   run 15 times in a row without failure after one test bug was fixed.
-- **Windows: not verified.** The Windows Job Object code, reparse-point
-  (junction) detection and everything in `docs/POC-RUNBOOK.md` have never been
-  compiled or run. The build environment could not install the Windows Rust
-  target. The CI workflow compiles and tests on `windows-latest`; the runbook
-  lists the manual checks.
+- **Windows, CI:** the maintainer reports that the workspace compiles and the
+  CI tests pass on `windows-latest`. The process tests that need `/bin/sh` are
+  unix-only and do not run there.
+- **Windows, runtime: not verified.** The Job Object limits, junction
+  detection and everything in `docs/POC-RUNBOOK.md` have not been run on a real
+  Windows machine yet.
 - **Not built yet:** the elevated agent that creates per-server Windows
   accounts, NTFS quotas, firewall rules, domain/ACME, sign-in/2FA, the real UI.
+
+## Contributing
+
+See `CONTRIBUTING.md`. Report security problems privately: see `SECURITY.md`.
+
+## License
+
+AGPL-3.0-only with additional attribution terms: see `NOTICE`. The official
+AGPL text still has to be added as `LICENSE`.
