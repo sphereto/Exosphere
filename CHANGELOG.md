@@ -16,4 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tokens (stored hashed) and expiry, login throttling.
 - `exosphere-store`: SQLite schema with migrations and the sign-in flow;
   host administrators must set up 2FA; admin user management; audit log.
+- `exosphere-web` and the `exosphere-panel` program: sign-in, 2FA setup, sessions,
+  CSRF and host protections, first-run setup and user management. Host
+  administration is only reachable on a loopback listener; administrators
+  cannot sign in over the internet.
 - CI on Linux and Windows, and a workflow that builds a Windows binary.

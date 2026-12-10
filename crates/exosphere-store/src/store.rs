@@ -234,6 +234,14 @@ impl Store {
             .optional()?)
     }
 
+    pub fn admin_count(&self) -> Result<usize, StoreError> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM users WHERE is_admin = 1", [], |r| {
+                r.get::<_, i64>(0)
+            })? as usize)
+    }
+
     pub fn get_user(&self, id: UserId) -> Result<Option<User>, StoreError> {
         Ok(self.user_row_by_id(id)?.map(|r| r.user))
     }

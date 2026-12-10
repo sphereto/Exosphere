@@ -18,6 +18,7 @@ This repository holds the **step 1 proof of concept**, not the panel yet.
 | `exosphere-supervisor` | Runs one server: console ring buffer, safe command sending, clean stop then tree kill, Job Object limits on Windows |
 | `exosphere-auth` | Password hashing (Argon2id), TOTP 2FA, recovery codes, session tokens and expiry, login throttling. Pure logic, no database |
 | `exosphere-store` | SQLite storage and the sign-in flow: password, 2FA code, sessions, 2FA setup, admin actions, audit log |
+| `exosphere-web` | The HTTP API and the `exosphere-panel` program: public door for users, loopback-only admin door for the host PC (see `docs/API.md`) |
 | `exosphere-poc` | Runs one server and streams its console over a WebSocket, checking permissions on every message |
 
 ## Getting started (install and usage)
@@ -47,7 +48,8 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
 
 - **Linux, automated:** 39 core tests, 6 supervisor unit tests, 9 supervisor
   process tests, 11 WebSocket and permission tests, 24 auth tests (including
-  the RFC 4226 and RFC 6238 test vectors) and 19 sign-in flow tests. All pass; the suite was
+  the RFC 4226 and RFC 6238 test vectors), 21 sign-in flow tests and 17 HTTP API
+  tests. The panel binary was also smoke-tested with curl. All pass; the suite was
   run 15 times in a row without failure after one test bug was fixed (the
   auth and store tests were run once).
 - **Windows, CI:** the maintainer reports that the workspace compiles and the
@@ -57,7 +59,8 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
   detection and everything in `docs/POC-RUNBOOK.md` have not been run on a real
   Windows machine yet.
 - **Not built yet:** the elevated agent that creates per-server Windows
-  accounts, NTFS quotas, firewall rules, domain/ACME, the web layer for sign-in, the real UI.
+  accounts, NTFS quotas, firewall rules, domain/ACME, TLS and domain handling, servers and per-server permissions in the API, the
+  real UI.
 
 ## Contributing
 

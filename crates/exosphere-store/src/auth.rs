@@ -144,6 +144,7 @@ impl Auth {
 
     // ---- step 1: password ----
 
+    /// Sign-in from the host PC itself: every account may sign in.
     pub fn login_password(
         &mut self,
         username: &str,
@@ -151,6 +152,31 @@ impl Auth {
         ip: &str,
         user_agent: &str,
         now: u64,
+    ) -> Result<LoginOutcome, LoginError> {
+        self.login_inner(username, password, ip, user_agent, now, true)
+    }
+
+    /// Sign-in over the internet: host administrators are refused, with the
+    /// same answer as a wrong password. They administer from the host PC only.
+    pub fn login_password_remote(
+        &mut self,
+        username: &str,
+        password: &str,
+        ip: &str,
+        user_agent: &str,
+        now: u64,
+    ) -> Result<LoginOutcome, LoginError> {
+        self.login_inner(username, password, ip, user_agent, now, false)
+    }
+
+    fn login_inner(
+        &mut self,
+        username: &str,
+        password: &str,
+        ip: &str,
+        user_agent: &str,
+        now: u64,
+        allow_admin: bool,
     ) -> Result<LoginOutcome, LoginError> {
         let ukey = format!("u:{}", username.trim().to_lowercase());
         let ikey = format!("i:{ip}");
@@ -165,12 +191,14 @@ impl Auth {
                 false
             }
         };
-        let usable = row.as_ref().filter(|r| password_ok && !r.user.disabled);
+        let usable = row
+            .as_ref()
+            .filter(|r| password_ok && !r.user.disabled && (allow_admin || !r.user.is_admin));
         let Some(row) = usable else {
-            let action = if password_ok {
-                "login_refused_disabled"
-            } else {
-                "login_failed"
+            let action = match row.as_ref() {
+                _ if !password_ok => "login_failed",
+                Some(r) if r.user.disabled => "login_refused_disabled",
+                _ => "login_refused_admin_remote",
             };
             self.store.audit(
                 row.as_ref().map(|r| r.user.id),
@@ -439,6 +467,22 @@ impl Auth {
             .get_user(acting)?
             .filter(|u| u.is_admin && !u.disabled)
             .ok_or(AdminError::NotAdmin)
+    }
+
+    /// Creates an ordinary account. Administrators are never created here:
+    /// the host administrator comes from first-run setup only.
+    pub fn admin_create_user(
+        &mut self,
+        acting: UserId,
+        username: &str,
+        password: &str,
+        now: u64,
+    ) -> Result<UserId, AdminError> {
+        self.require_admin(acting)?;
+        let id = self.store.create_user(username, password, false, now)?;
+        self.store
+            .audit(Some(acting), "user_created", username, "host", now)?;
+        Ok(id)
     }
 
     pub fn admin_set_disabled(

@@ -589,3 +589,44 @@ fn a_database_from_a_newer_version_is_refused() {
     drop(conn);
     assert!(matches!(Store::open(&path), Err(StoreError::TooNew)));
 }
+
+#[test]
+fn administrators_cannot_sign_in_over_the_internet() {
+    let mut a = auth();
+    enrolled_admin(&mut a, "boss", T0);
+    let now = T0 + 100;
+    // Right password, but from the remote door: same answer as a wrong one.
+    let e = a
+        .login_password_remote("boss", PW, IP, UA, now)
+        .unwrap_err();
+    assert!(matches!(e, LoginError::InvalidCredentials));
+    let log = a.store().recent_audit(1).unwrap();
+    assert_eq!(log[0].action, "login_refused_admin_remote");
+    // From the host PC it works as normal, and ordinary users work remotely.
+    assert!(matches!(
+        a.login_password("boss", PW, IP, UA, now),
+        Ok(LoginOutcome::NeedsCode { .. })
+    ));
+    a.store_mut().create_user("alice", PW, false, now).unwrap();
+    assert!(matches!(
+        a.login_password_remote("alice", PW, IP, UA, now),
+        Ok(LoginOutcome::SignedIn(_))
+    ));
+}
+
+#[test]
+fn only_an_admin_can_create_accounts_and_they_are_never_admins() {
+    let mut a = auth();
+    let (admin, ..) = enrolled_admin(&mut a, "boss", T0);
+    let alice = a.admin_create_user(admin, "alice", PW, T0).unwrap();
+    assert!(!a.store().get_user(alice).unwrap().unwrap().is_admin);
+    assert!(matches!(
+        a.admin_create_user(alice, "bob", PW, T0),
+        Err(AdminError::NotAdmin)
+    ));
+    assert!(matches!(
+        a.admin_create_user(admin, "alice", PW, T0),
+        Err(AdminError::Store(StoreError::UsernameTaken))
+    ));
+    assert_eq!(a.store().admin_count().unwrap(), 1);
+}
