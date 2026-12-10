@@ -1,46 +1,48 @@
-# Exosphere Panel UI (from Game Server Panel – Overview)
+# Exosphere Panel
 
-See CHANGES-EXOSPHERE.md for what changed from the original export.
+A self-hosted game server and Discord bot panel for Windows, written in Rust.
+Java and Bedrock Minecraft servers and Node.js / Python / custom bots, with
+per-user fine-grained permissions, reachable from the internet on your own
+domain. First deployment: 1M1S Network.
 
-This project’s pages, files, and uploads as this browser tab had them at export.
-Anything left out is listed below.
+Licence: AGPL-3.0-only plus attribution terms (see `NOTICE`). `LICENSE` still
+needs the official AGPL text added (see the note in `NOTICE`).
 
-## Contents
+## Status
 
-- `Account.dc.html`
-- `Activity.dc.html`
-- `Admin.dc.html`
-- `Backups.dc.html`
-- `BotConsole.dc.html`
-- `BotStartup.dc.html`
-- `Databases.dc.html`
-- `Dialogs.dc.html`
-- `Editor.dc.html`
-- `Files.dc.html`
-- `HostResources.dc.html`
-- `Login.dc.html`
-- `Main.dc.html`
-- `Metrics.dc.html`
-- `Network.dc.html`
-- `NewServer.dc.html`
-- `PanelSettings.dc.html`
-- `Permissions.dc.html`
-- `Players.dc.html`
-- `Schedules.dc.html`
-- `Servers.dc.html`
-- `Settings.dc.html`
-- `Startup.dc.html`
-- `Toasts.dc.html`
-- `TwoFactor.dc.html`
-- `Users.dc.html`
-- `canvas.json` — the canvas: its pages, where each artboard sits, its notes and shapes
-- `_runtime/` — what runs the pages in a browser; not part of the design
+This repository holds the **step 1 proof of concept**, not the panel yet.
 
-## Viewing
+| Crate | What it is |
+| --- | --- |
+| `exosphere-core` | Permission model (26 keys, deny by default), path sandbox, resource limits, launch specs, the agent command list and its validation |
+| `exosphere-supervisor` | Runs one server: console ring buffer, safe command sending, clean stop then tree kill, Job Object limits on Windows |
+| `exosphere-poc` | Runs one server and streams its console over a WebSocket, checking permissions on every message |
 
-To view a page, start a local web server in this folder (for example `python3 -I -m http.server`), then open an artboard’s `.dc.html` file through it. Opening the file directly may not work, because some browsers block its scripts.
+## Try it
 
-## Left out of this export
+```text
+set EXO_POC_ADMIN_TOKEN=<random, 16+ characters>
+set EXO_POC_VIEWER_TOKEN=<optional, console.view only>
+cargo run -p exosphere-poc -- --dir C:\servers\test --kind java ^
+    --java "C:\Program Files\Java\jdk-21\bin\java.exe" --jar server.jar ^
+    --memory-mib 2048 --cpus 2
+```
 
-The export never includes hidden files (files whose names start with a dot) or
-files the editor keeps for its own use.
+Other kinds: `--kind bedrock --exe bedrock_server.exe`, and
+`--kind custom --cmd "node index.js"`. Type in the terminal to send console
+commands. Ctrl-C stops the server cleanly. The WebSocket is
+`ws://127.0.0.1:8750/console?token=...`; it only binds to loopback and has no
+sign-in beyond the token, so it is a test tool, not something to expose.
+
+## What is verified
+
+- **Linux, automated:** 39 core tests, 6 supervisor unit tests, 9 supervisor
+  process tests, 11 WebSocket and permission tests. All pass; the suite was
+  run 15 times in a row without failure after one test bug was fixed.
+- **Windows: not verified.** The Windows Job Object code, reparse-point
+  (junction) detection and everything in `docs/POC-RUNBOOK.md` have never been
+  compiled or run. The build environment could not install the Windows Rust
+  target. The CI workflow compiles and tests on `windows-latest`; the runbook
+  lists the manual checks.
+- **Not built yet:** the elevated agent that creates per-server Windows
+  accounts, NTFS quotas, firewall rules, domain/ACME, sign-in/2FA, the real UI.

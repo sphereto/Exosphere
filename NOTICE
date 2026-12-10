@@ -1,0 +1,24 @@
+Exosphere Panel
+Copyright (c) the Exosphere Panel contributors
+https://github.com/TODO-OWNER/exosphere-panel   (replace with the real repository URL)
+
+Licensed under the GNU Affero General Public License v3.0 only, with the
+additional attribution terms below (AGPL-3.0 section 7).
+
+Attribution terms
+-----------------
+1. Anyone who runs a modified or unmodified copy of Exosphere Panel for
+   users other than themselves must keep the text "Powered by Exosphere
+   Panel", linked to the project repository, visible in the web interface
+   footer. It may not be removed, hidden or replaced.
+2. Every copy or modified version of the source must keep this NOTICE file
+   and the copyright and SPDX header in each source file.
+3. Modified versions must be marked as modified and must not be presented
+   as the original Exosphere Panel.
+
+These terms are a draft written by the developers, not legal advice. Have a
+lawyer confirm the wording before the first public release.
+
+The full AGPL-3.0 text belongs in the LICENSE file. It is not included yet:
+download it from https://www.gnu.org/licenses/agpl-3.0.txt and save it as
+LICENSE unchanged.
