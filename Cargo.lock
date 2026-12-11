@@ -235,6 +235,7 @@ name = "exosphere-store"
 version = "0.1.0"
 dependencies = [
  "exosphere-auth",
+ "exosphere-core",
  "rusqlite",
  "tempfile",
  "thiserror",
@@ -258,6 +259,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "exosphere-auth",
+ "exosphere-core",
  "exosphere-store",
  "serde",
  "serde_json",

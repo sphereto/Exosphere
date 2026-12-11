@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 axum = "0.8"
 exosphere-auth = { path = "../exosphere-auth" }
+exosphere-core = { path = "../exosphere-core" }
 exosphere-store = { path = "../exosphere-store" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

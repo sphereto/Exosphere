@@ -45,7 +45,8 @@ pub struct AuditEntry {
 }
 
 /// One migration per entry. Never edit an old one: add a new one.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE users (
     id                  INTEGER PRIMARY KEY,
     username            TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -82,7 +83,30 @@ CREATE TABLE audit (
     detail  TEXT NOT NULL,
     ip      TEXT NOT NULL
 );
-"];
+",
+    "
+CREATE TABLE servers (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('java', 'bedrock', 'custom')),
+    owner_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    memory_mib INTEGER NOT NULL,
+    cpu_cores  INTEGER NOT NULL,
+    disk_gib   INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX servers_owner ON servers(owner_id);
+CREATE TABLE server_members (
+    server_id   TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    permissions TEXT NOT NULL,
+    added_by    INTEGER,
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (server_id, user_id)
+);
+CREATE INDEX server_members_user ON server_members(user_id);
+",
+];
 
 pub struct Store {
     pub(crate) conn: Connection,
@@ -144,6 +168,13 @@ impl Store {
             tx.commit()?;
         }
         Ok(())
+    }
+
+    /// Direct database access for tests that need to simulate corruption or
+    /// state the public API deliberately cannot produce.
+    #[doc(hidden)]
+    pub fn conn_for_tests(&self) -> &Connection {
+        &self.conn
     }
 
     pub(crate) fn tx(&mut self) -> Result<rusqlite::Transaction<'_>, StoreError> {
@@ -232,6 +263,11 @@ impl Store {
                 })
             })
             .optional()?)
+    }
+
+    /// Looks an account up by username (ignoring case and surrounding spaces).
+    pub fn find_user(&self, username: &str) -> Result<Option<User>, StoreError> {
+        Ok(self.user_row_by_name(username.trim())?.map(|r| r.user))
     }
 
     pub fn admin_count(&self) -> Result<usize, StoreError> {

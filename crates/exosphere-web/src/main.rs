@@ -4,7 +4,12 @@
 //! ```text
 //! exosphere-panel --db C:\exo\panel.db \
 //!     [--public 127.0.0.1:8080] [--admin 127.0.0.1:8745] \
-//!     [--host panel.example.com]... [--secure-cookies] [--trust-forwarded-for]
+//!     [--host panel.example.com]... [--secure-cookies] [--trust-forwarded-for] \
+//!     [--memory-mib N --cpu-cores N --disk-gib N [--reserved-mib N]]
+//!
+//! The last line tells the panel how much of this PC it may hand out to
+//! servers (`--reserved-mib` is kept back for Windows, default 4096). Without
+//! it, servers cannot be created.
 //! ```
 //! TLS is not built in yet. Until it is, keep the public listener on
 //! localhost, or put it behind a TLS reverse proxy that you run.
@@ -13,6 +18,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use exosphere_core::limits::HostBudget;
 use exosphere_store::{Auth, AuthConfig, Store};
 use exosphere_web::{admin_router, public_router, shared, WebConfig};
 
@@ -28,6 +34,7 @@ fn parse_args() -> Result<Args, String> {
     let mut public: SocketAddr = "127.0.0.1:8080".parse().unwrap();
     let mut admin: SocketAddr = "127.0.0.1:8745".parse().unwrap();
     let mut cfg = WebConfig::default();
+    let (mut mem, mut cpu, mut disk, mut reserved) = (None, None, None, 4096u64);
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -38,9 +45,23 @@ fn parse_args() -> Result<Args, String> {
             "--host" => cfg.public_hosts.push(value()?),
             "--secure-cookies" => cfg.secure_cookies = true,
             "--trust-forwarded-for" => cfg.trust_forwarded_for = true,
+            "--memory-mib" => mem = Some(value()?.parse::<u64>().map_err(|_| "bad --memory-mib")?),
+            "--cpu-cores" => cpu = Some(value()?.parse::<u32>().map_err(|_| "bad --cpu-cores")?),
+            "--disk-gib" => disk = Some(value()?.parse::<u64>().map_err(|_| "bad --disk-gib")?),
+            "--reserved-mib" => reserved = value()?.parse().map_err(|_| "bad --reserved-mib")?,
             other => return Err(format!("unknown option {other}")),
         }
     }
+    cfg.budget = match (mem, cpu, disk) {
+        (Some(m), Some(c), Some(d)) => Some(HostBudget {
+            total_memory_mib: m,
+            reserved_memory_mib: reserved,
+            cpu_cores: c,
+            disk_gib: d,
+        }),
+        (None, None, None) => None,
+        _ => return Err("give all of --memory-mib, --cpu-cores and --disk-gib, or none".into()),
+    };
     if !admin.ip().is_loopback() {
         return Err("--admin must be a loopback address: host administration is only reachable from this PC".into());
     }
@@ -83,6 +104,9 @@ async fn run() -> Result<(), String> {
     eprintln!("admin door:  http://{}   (this PC only)", args.admin);
     if !args.public.ip().is_loopback() && !args.cfg.secure_cookies {
         eprintln!("warning: the public door is open to the network without HTTPS. Put it behind a TLS proxy and use --secure-cookies.");
+    }
+    if args.cfg.budget.is_none() {
+        eprintln!("note: servers cannot be created until --memory-mib, --cpu-cores and --disk-gib are given");
     }
     if admins == 0 {
         eprintln!("no administrator yet: POST /api/setup on the admin door to create one");

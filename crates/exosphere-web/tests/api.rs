@@ -12,6 +12,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use exosphere_auth::totp::{self, Secret};
+use exosphere_core::limits::HostBudget;
 use exosphere_store::{Auth, AuthConfig, Store};
 use exosphere_web::{admin_router, public_router, shared_with_clock, Shared, WebConfig};
 use serde_json::{json, Value};
@@ -21,6 +22,12 @@ const T0: u64 = 1_800_000_000;
 const PW: &str = "correct horse battery staple";
 const ADMIN_ADDR: &str = "127.0.0.1:8745";
 const PUBLIC_HOST: &str = "panel.example.com";
+const BUDGET: HostBudget = HostBudget {
+    total_memory_mib: 28 * 1024,
+    reserved_memory_mib: 4 * 1024,
+    cpu_cores: 12,
+    disk_gib: 400,
+};
 
 struct World {
     shared: Arc<Shared>,
@@ -43,6 +50,7 @@ impl World {
             public_hosts: vec![PUBLIC_HOST.into()],
             secure_cookies: true,
             trust_forwarded_for: false,
+            budget: Some(BUDGET),
         })
     }
 
@@ -646,6 +654,7 @@ async fn forwarded_for_is_used_only_when_a_proxy_is_trusted() {
         public_hosts: vec![PUBLIC_HOST.into()],
         secure_cookies: true,
         trust_forwarded_for: true,
+        budget: Some(BUDGET),
     });
     let mut p = w.public();
     // Two real clients behind the same proxy are throttled separately.
@@ -837,4 +846,362 @@ async fn plain_http_deployment_does_not_set_secure_cookies() {
         "{c}"
     );
     assert!(!r.headers.contains_key("strict-transport-security"));
+}
+
+// ---------- servers ----------
+
+fn login_user(w: &World, name: &str) -> Site {
+    let mut p = w.public();
+    let r = p.post("/api/login", json!({"username": name, "password": PW}));
+    assert_eq!(r.body["status"], "signed_in", "{:?}", r.body);
+    p.csrf = r.body["csrf"].as_str().unwrap().into();
+    p
+}
+
+fn new_server(admin: &mut Site, id: &str, owner: Option<&str>) -> Reply {
+    admin.post_csrf(
+        "/api/admin/servers",
+        json!({"id": id, "name": format!("Server {id}"), "kind": "java", "memory_mib": 4096, "cpu_cores": 2, "disk_gib": 20, "owner": owner}),
+    )
+}
+
+/// Admin, alice (owner of "survival"), bob (nothing yet), carol (nothing yet).
+fn with_server(w: &World) -> Site {
+    let (mut admin, ..) = bootstrap(w);
+    for n in ["alice", "bob", "carol"] {
+        make_user(&mut admin, n);
+    }
+    let r = new_server(&mut admin, "survival", Some("alice"));
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    admin
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_host_pc_can_create_and_manage_servers() {
+    let w = World::default();
+    let _admin = with_server(&w);
+    let mut alice = login_user(&w, "alice");
+    // An owner has no way to create a server: the route is not on the public door.
+    let body = json!({"id": "mine", "name": "Mine", "kind": "java", "memory_mib": 1024, "cpu_cores": 1, "disk_gib": 5});
+    assert_eq!(
+        alice.post_csrf("/api/admin/servers", body).status,
+        StatusCode::NOT_FOUND
+    );
+    for path in ["owner", "limits", "delete"] {
+        let r = alice.post_csrf(
+            &format!("/api/admin/servers/survival/{path}"),
+            json!({"username": "alice"}),
+        );
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_server_creation_is_validated() {
+    let w = World::default();
+    let mut admin = with_server(&w);
+    let body = |kind: &str, mem: u64, owner: Option<&str>| json!({"id": "other", "name": "Other", "kind": kind, "memory_mib": mem, "cpu_cores": 1, "disk_gib": 5, "owner": owner});
+    assert_eq!(
+        admin
+            .post_csrf("/api/admin/servers", body("rust", 1024, None))
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        admin
+            .post_csrf("/api/admin/servers", body("java", 64, None))
+            .status,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        admin
+            .post_csrf("/api/admin/servers", body("java", 21 * 1024, None))
+            .status,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        admin
+            .post_csrf("/api/admin/servers", body("java", 1024, Some("ghost")))
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        admin
+            .post_csrf("/api/admin/servers", body("java", 1024, Some("boss")))
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        new_server(&mut admin, "survival", None).status,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        admin
+            .post("/api/admin/servers", body("java", 1024, None))
+            .status,
+        StatusCode::FORBIDDEN,
+        "needs csrf"
+    );
+    assert_eq!(
+        admin
+            .post_csrf("/api/admin/servers", body("bedrock", 1024, None))
+            .status,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn creation_is_off_until_the_host_resources_are_configured() {
+    let w = World::new(WebConfig::default());
+    let (mut admin, ..) = bootstrap(&w);
+    assert_eq!(
+        new_server(&mut admin, "survival", None).status,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_user_sees_only_their_servers_and_strangers_get_404() {
+    let w = World::default();
+    let _admin = with_server(&w);
+    let mut alice = login_user(&w, "alice");
+    let mut bob = login_user(&w, "bob");
+
+    let r = alice.get("/api/servers");
+    let list = r.body["servers"].as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["id"], "survival");
+    assert_eq!(list[0]["role"], "owner");
+    assert_eq!(list[0]["permissions"].as_array().unwrap().len(), 26);
+    assert_eq!(list[0]["memory_mib"], 4096);
+
+    assert_eq!(
+        bob.get("/api/servers").body["servers"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        bob.get("/api/servers/survival").status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        bob.get("/api/servers/does-not-exist").status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        bob.get("/api/servers/survival/members").status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        bob.post_csrf("/api/servers/survival/rename", json!({"name": "Mine now"}))
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        alice.get("/api/servers/survival").body["name"],
+        "Server survival"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_adds_a_subuser_and_the_checkbox_limits_apply() {
+    let w = World::default();
+    let _admin = with_server(&w);
+    let mut alice = login_user(&w, "alice");
+    let mut bob = login_user(&w, "bob");
+
+    // The permission catalogue the UI draws its checkboxes from.
+    let cat = alice.get("/api/permissions");
+    let all = cat.body["permissions"].as_array().unwrap();
+    assert_eq!(all.len(), 26);
+    let risky: Vec<_> = all
+        .iter()
+        .filter(|p| p["high_impact"] == true)
+        .map(|p| p["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        risky,
+        [
+            "console.send",
+            "files.write",
+            "schedules.manage",
+            "startup.write"
+        ]
+    );
+
+    // Missing CSRF, unknown keys, empty set.
+    let add = |keys: Value, confirm: bool| json!({"username": "bob", "permissions": keys, "confirm_high_impact": confirm});
+    assert_eq!(
+        alice
+            .post(
+                "/api/servers/survival/members",
+                add(json!(["console.view"]), false)
+            )
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        alice
+            .post_csrf(
+                "/api/servers/survival/members",
+                add(json!(["root.all"]), false)
+            )
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        alice
+            .post_csrf("/api/servers/survival/members", add(json!([]), false))
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+
+    // High-impact permissions need an explicit confirmation, and say which.
+    let r = alice.post_csrf(
+        "/api/servers/survival/members",
+        add(json!(["console.view", "files.write"]), false),
+    );
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(r.body["high_impact"], json!(["files.write"]));
+    assert_eq!(
+        bob.get("/api/servers/survival").status,
+        StatusCode::NOT_FOUND,
+        "nothing was granted"
+    );
+
+    let r = alice.post_csrf(
+        "/api/servers/survival/members",
+        add(json!(["console.view", "power.start"]), false),
+    );
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    // Bob now sees the server with exactly those two permissions.
+    let me = bob.get("/api/servers/survival");
+    assert_eq!(me.body["role"], "subuser");
+    assert_eq!(
+        me.body["permissions"],
+        json!(["console.view", "power.start"])
+    );
+    // ...and cannot rename it, look at the member list, or change anyone's access.
+    assert_eq!(
+        bob.post_csrf("/api/servers/survival/rename", json!({"name": "Hacked"}))
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        bob.get("/api/servers/survival/members").status,
+        StatusCode::FORBIDDEN
+    );
+    let sneaky =
+        json!({"username": "carol", "permissions": ["console.view"], "confirm_high_impact": false});
+    assert_eq!(
+        bob.post_csrf("/api/servers/survival/members", sneaky)
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    // The owner sees the list, can rename, and can take access away again.
+    let members = alice.get("/api/servers/survival/members");
+    assert_eq!(members.body["members"][0]["username"], "bob");
+    assert_eq!(
+        alice
+            .post_csrf("/api/servers/survival/rename", json!({"name": "New name"}))
+            .status,
+        StatusCode::OK
+    );
+    let uid = members.body["members"][0]["user_id"].as_i64().unwrap();
+    assert_eq!(
+        alice
+            .post_csrf(
+                &format!("/api/servers/survival/members/{uid}/remove"),
+                json!({})
+            )
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        bob.get("/api/servers/survival").status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_can_see_everything_reassign_resize_and_delete() {
+    let w = World::default();
+    let mut admin = with_server(&w);
+    assert_eq!(
+        new_server(&mut admin, "lobby", Some("bob")).status,
+        StatusCode::CREATED
+    );
+    let all = admin.get("/api/servers");
+    assert_eq!(all.body["servers"].as_array().unwrap().len(), 2);
+    assert_eq!(all.body["servers"][0]["role"], "host_admin");
+
+    let r = admin.post_csrf(
+        "/api/admin/servers/survival/owner",
+        json!({"username": "carol"}),
+    );
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let mut alice = login_user(&w, "alice");
+    let mut carol = login_user(&w, "carol");
+    assert_eq!(
+        alice.get("/api/servers/survival").status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(carol.get("/api/servers/survival").body["role"], "owner");
+    assert_eq!(
+        admin
+            .post_csrf(
+                "/api/admin/servers/survival/owner",
+                json!({"username": "ghost"})
+            )
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+
+    let r = admin.post_csrf(
+        "/api/admin/servers/survival/limits",
+        json!({"memory_mib": 8192, "cpu_cores": 4, "disk_gib": 50}),
+    );
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(carol.get("/api/servers/survival").body["memory_mib"], 8192);
+    let r = admin.post_csrf(
+        "/api/admin/servers/survival/limits",
+        json!({"memory_mib": 99999, "cpu_cores": 4, "disk_gib": 50}),
+    );
+    assert_eq!(r.status, StatusCode::CONFLICT);
+
+    assert_eq!(
+        admin
+            .post_csrf("/api/admin/servers/survival/delete", json!({}))
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        carol.get("/api/servers/survival").status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        admin
+            .post_csrf("/api/admin/servers/survival/delete", json!({}))
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn server_routes_need_a_session() {
+    let w = World::default();
+    let _admin = with_server(&w);
+    let mut anon = w.public();
+    for path in [
+        "/api/servers",
+        "/api/servers/survival",
+        "/api/servers/survival/members",
+        "/api/permissions",
+    ] {
+        assert_eq!(anon.get(path).status, StatusCode::UNAUTHORIZED, "{path}");
+    }
 }

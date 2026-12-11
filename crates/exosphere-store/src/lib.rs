@@ -4,10 +4,12 @@
 //! expiry and lockout rules can be tested without waiting.
 
 mod auth;
+mod servers;
 mod store;
 
 pub use auth::{
     AdminError, Auth, AuthConfig, EnrollStart, LoginError, LoginOutcome, SessionError, SessionInfo,
     PENDING_SECONDS,
 };
+pub use servers::{Member, Server, ServerError, ServerKind};
 pub use store::{AuditEntry, Store, StoreError, User, UserId};

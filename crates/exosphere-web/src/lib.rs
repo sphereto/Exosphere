@@ -26,9 +26,11 @@ use axum::routing::{get, post};
 use axum::Router;
 use exosphere_auth::password::MAX_BYTES as MAX_PASSWORD_BYTES;
 use exosphere_auth::session::csrf_matches;
+use exosphere_core::limits::{HostBudget, ServerLimits};
+use exosphere_core::perm::{Permission, PermissionSet};
 use exosphere_store::{
-    AdminError, Auth, LoginError, LoginOutcome, SessionError, SessionInfo, StoreError,
-    PENDING_SECONDS,
+    AdminError, Auth, LoginError, LoginOutcome, ServerError, ServerKind, SessionError, SessionInfo,
+    StoreError, PENDING_SECONDS,
 };
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
@@ -47,6 +49,9 @@ pub struct WebConfig {
     /// Read the client address from `X-Forwarded-For`. Only enable behind a
     /// proxy you run, otherwise anyone can pick their own address.
     pub trust_forwarded_for: bool,
+    /// What the host PC has to share out. Servers are refused when they would
+    /// not fit. `None` disables server creation.
+    pub budget: Option<HostBudget>,
 }
 
 pub struct Shared {
@@ -133,7 +138,19 @@ fn build(st: AppState) -> Router {
         .route("/api/2fa/confirm", post(enroll_confirm))
         .route("/api/me", get(me))
         .route("/api/logout", post(logout))
-        .route("/api/password", post(change_password));
+        .route("/api/password", post(change_password))
+        .route("/api/permissions", get(permission_list))
+        .route("/api/servers", get(servers_list))
+        .route("/api/servers/{id}", get(server_get))
+        .route("/api/servers/{id}/rename", post(server_rename))
+        .route(
+            "/api/servers/{id}/members",
+            get(members_list).post(member_set),
+        )
+        .route(
+            "/api/servers/{id}/members/{user}/remove",
+            post(member_remove),
+        );
     if st.door == Door::Admin {
         r = r
             .route("/api/setup", post(setup))
@@ -144,7 +161,11 @@ fn build(st: AppState) -> Router {
                 "/api/admin/users/{id}/reset-password",
                 post(admin_reset_password),
             )
-            .route("/api/admin/users/{id}/reset-2fa", post(admin_reset_2fa));
+            .route("/api/admin/users/{id}/reset-2fa", post(admin_reset_2fa))
+            .route("/api/admin/servers", post(admin_server_create))
+            .route("/api/admin/servers/{id}/owner", post(admin_server_owner))
+            .route("/api/admin/servers/{id}/limits", post(admin_server_limits))
+            .route("/api/admin/servers/{id}/delete", post(admin_server_delete));
     }
     r.layer(middleware::from_fn_with_state(st.clone(), guard))
         .layer(DefaultBodyLimit::max(MAX_BODY))
@@ -158,6 +179,7 @@ struct ApiError {
     message: String,
     retry_after: Option<u64>,
     clear_pending: bool,
+    extra: Option<Value>,
 }
 
 impl ApiError {
@@ -167,6 +189,7 @@ impl ApiError {
             message: message.into(),
             retry_after: None,
             clear_pending: false,
+            extra: None,
         }
     }
     fn internal(detail: &dyn std::fmt::Display) -> Self {
@@ -177,7 +200,11 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let mut resp = (self.status, axum::Json(json!({ "error": self.message }))).into_response();
+        let mut body = json!({ "error": self.message });
+        if let (Some(Value::Object(extra)), Some(map)) = (self.extra, body.as_object_mut()) {
+            map.extend(extra);
+        }
+        let mut resp = (self.status, axum::Json(body)).into_response();
         if let Some(s) = self.retry_after {
             resp.headers_mut().insert(RETRY_AFTER, HeaderValue::from(s));
         }
@@ -837,4 +864,314 @@ async fn admin_reset_2fa(
         .await?
         .map_err(admin_err)?;
     Ok(ok(StatusCode::OK, json!({ "status": "ok" })))
+}
+
+// ---------- servers ----------
+
+fn server_err(e: ServerError) -> ApiError {
+    match e {
+        ServerError::NotFound => ApiError::new(StatusCode::NOT_FOUND, "not found"),
+        ServerError::Forbidden(m) => ApiError::new(StatusCode::FORBIDDEN, m),
+        ServerError::Invalid(m) => ApiError::new(StatusCode::BAD_REQUEST, m),
+        ServerError::IdTaken => ApiError::new(StatusCode::CONFLICT, e.to_string()),
+        ServerError::Budget(b) => ApiError::new(StatusCode::CONFLICT, b.to_string()),
+        ServerError::HighImpactUnconfirmed(list) => {
+            let mut err = ApiError::new(
+                StatusCode::BAD_REQUEST,
+                ServerError::HighImpactUnconfirmed(list.clone()).to_string(),
+            );
+            err.extra =
+                Some(json!({ "high_impact": list.iter().map(|p| p.key()).collect::<Vec<_>>() }));
+            err
+        }
+        ServerError::Store(s) => store_err(s),
+    }
+}
+
+fn parse_permissions(keys: &[String]) -> Result<PermissionSet, ApiError> {
+    PermissionSet::from_keys(keys.iter().map(String::as_str))
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+fn permission_keys(set: &PermissionSet) -> Vec<&'static str> {
+    set.iter().map(|p| p.key()).collect()
+}
+
+fn server_json(s: &exosphere_store::Server, role: Value, permissions: Vec<&'static str>) -> Value {
+    json!({
+        "id": s.id, "name": s.name, "kind": s.kind.as_str(), "owner_id": s.owner_id,
+        "memory_mib": s.limits.memory_mib, "cpu_cores": s.limits.cpu_cores, "disk_gib": s.limits.disk_gib,
+        "role": role, "permissions": permissions,
+    })
+}
+
+async fn permission_list(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_session(&st, &headers, false).await?;
+    let list: Vec<Value> = Permission::ALL
+        .iter()
+        .map(|p| json!({ "key": p.key(), "high_impact": p.is_high_impact() }))
+        .collect();
+    Ok(ok(StatusCode::OK, json!({ "permissions": list })))
+}
+
+async fn servers_list(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let (_, info) = require_session(&st, &headers, false).await?;
+    let me = info.user.id;
+    let list = with_auth(&st, move |a, _| -> Result<Vec<Value>, ServerError> {
+        let store = a.store();
+        store
+            .list_servers(me)?
+            .into_iter()
+            .map(|(s, role)| {
+                let (_, access) = store.access(me, &s.id)?;
+                Ok(server_json(
+                    &s,
+                    json!(role),
+                    permission_keys(&access.permissions),
+                ))
+            })
+            .collect()
+    })
+    .await?
+    .map_err(server_err)?;
+    Ok(ok(StatusCode::OK, json!({ "servers": list })))
+}
+
+async fn server_get(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let (_, info) = require_session(&st, &headers, false).await?;
+    let me = info.user.id;
+    let (s, access) = with_auth(&st, move |a, _| a.store().access(me, &id))
+        .await?
+        .map_err(server_err)?;
+    Ok(ok(
+        StatusCode::OK,
+        server_json(&s, json!(access.role), permission_keys(&access.permissions)),
+    ))
+}
+
+#[derive(Deserialize)]
+struct NameBody {
+    name: String,
+}
+
+async fn server_rename(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let b: NameBody = parse(&body)?;
+    let (_, info) = require_session(&st, &headers, true).await?;
+    let me = info.user.id;
+    with_auth(&st, move |a, now| {
+        a.store_mut().rename_server(me, &id, &b.name, now)
+    })
+    .await?
+    .map_err(server_err)?;
+    Ok(ok(StatusCode::OK, json!({ "status": "ok" })))
+}
+
+async fn members_list(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let (_, info) = require_session(&st, &headers, false).await?;
+    let me = info.user.id;
+    let members = with_auth(&st, move |a, _| a.store().list_members(me, &id))
+        .await?
+        .map_err(server_err)?;
+    let list: Vec<Value> = members
+        .iter()
+        .map(|m| json!({ "user_id": m.user_id, "username": m.username, "permissions": permission_keys(&m.permissions), "created_at": m.created_at }))
+        .collect();
+    Ok(ok(StatusCode::OK, json!({ "members": list })))
+}
+
+#[derive(Deserialize)]
+struct MemberBody {
+    username: String,
+    permissions: Vec<String>,
+    #[serde(default)]
+    confirm_high_impact: bool,
+}
+
+async fn member_set(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let b: MemberBody = parse(&body)?;
+    if b.username.len() > MAX_USERNAME || b.permissions.len() > 64 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "input too long"));
+    }
+    let perms = parse_permissions(&b.permissions)?;
+    let (_, info) = require_session(&st, &headers, true).await?;
+    let me = info.user.id;
+    let m = with_auth(&st, move |a, now| {
+        a.store_mut()
+            .set_member(me, &id, &b.username, perms, b.confirm_high_impact, now)
+    })
+    .await?
+    .map_err(server_err)?;
+    Ok(ok(
+        StatusCode::OK,
+        json!({ "user_id": m.user_id, "username": m.username, "permissions": permission_keys(&m.permissions) }),
+    ))
+}
+
+async fn member_remove(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path((id, user)): Path<(String, i64)>,
+) -> Result<Response, ApiError> {
+    let (_, info) = require_session(&st, &headers, true).await?;
+    let me = info.user.id;
+    with_auth(&st, move |a, now| {
+        a.store_mut().remove_member(me, &id, user, now)
+    })
+    .await?
+    .map_err(server_err)?;
+    Ok(ok(StatusCode::OK, json!({ "status": "ok" })))
+}
+
+#[derive(Deserialize)]
+struct NewServerBody {
+    id: String,
+    name: String,
+    kind: String,
+    memory_mib: u64,
+    cpu_cores: u32,
+    disk_gib: u64,
+    owner: Option<String>,
+}
+
+fn budget(st: &AppState) -> Result<HostBudget, ApiError> {
+    st.shared.cfg.budget.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "host resources are not configured",
+        )
+    })
+}
+
+async fn admin_server_create(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let b: NewServerBody = parse(&body)?;
+    let kind = ServerKind::parse(&b.kind).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "kind must be java, bedrock or custom",
+        )
+    })?;
+    let budget = budget(&st)?;
+    let me = require_admin(&st, &headers, true).await?.user.id;
+    let limits = ServerLimits {
+        memory_mib: b.memory_mib,
+        cpu_cores: b.cpu_cores,
+        disk_gib: b.disk_gib,
+    };
+    let s = with_auth(&st, move |a, now| -> Result<_, ServerError> {
+        let owner = match b.owner.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
+            Some(name) => Some(
+                a.store()
+                    .find_user(name)?
+                    .ok_or_else(|| ServerError::Invalid("no account with that username".into()))?
+                    .id,
+            ),
+            None => None,
+        };
+        a.store_mut()
+            .create_server(me, &b.id, &b.name, kind, limits, owner, &budget, now)
+    })
+    .await?
+    .map_err(server_err)?;
+    Ok(ok(
+        StatusCode::CREATED,
+        server_json(
+            &s,
+            json!("host_admin"),
+            permission_keys(&PermissionSet::all()),
+        ),
+    ))
+}
+
+#[derive(Deserialize)]
+struct OwnerBody {
+    username: String,
+}
+
+async fn admin_server_owner(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let b: OwnerBody = parse(&body)?;
+    let me = require_admin(&st, &headers, true).await?.user.id;
+    with_auth(&st, move |a, now| -> Result<(), ServerError> {
+        let owner = a
+            .store()
+            .find_user(&b.username)?
+            .ok_or_else(|| ServerError::Invalid("no account with that username".into()))?;
+        a.store_mut().assign_owner(me, &id, owner.id, now)
+    })
+    .await?
+    .map_err(server_err)?;
+    Ok(ok(StatusCode::OK, json!({ "status": "ok" })))
+}
+
+#[derive(Deserialize)]
+struct LimitsBody {
+    memory_mib: u64,
+    cpu_cores: u32,
+    disk_gib: u64,
+}
+
+async fn admin_server_limits(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let b: LimitsBody = parse(&body)?;
+    let budget = budget(&st)?;
+    let me = require_admin(&st, &headers, true).await?.user.id;
+    let limits = ServerLimits {
+        memory_mib: b.memory_mib,
+        cpu_cores: b.cpu_cores,
+        disk_gib: b.disk_gib,
+    };
+    with_auth(&st, move |a, now| {
+        a.store_mut().set_limits(me, &id, limits, &budget, now)
+    })
+    .await?
+    .map_err(server_err)?;
+    Ok(ok(StatusCode::OK, json!({ "status": "ok" })))
+}
+
+async fn admin_server_delete(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let me = require_admin(&st, &headers, true).await?.user.id;
+    with_auth(&st, move |a, now| a.store_mut().delete_server(me, &id, now))
+        .await?
+        .map_err(server_err)?;
+    Ok(ok(StatusCode::OK, json!({ "status": "deleted" })))
 }

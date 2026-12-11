@@ -20,6 +20,7 @@ if that proxy sets `X-Forwarded-For`).
 ```text
 exosphere-panel --db C:\exo\panel.db [--public ADDR] [--admin ADDR]
                 [--host NAME]... [--secure-cookies] [--trust-forwarded-for]
+                [--memory-mib N --cpu-cores N --disk-gib N [--reserved-mib N]]
 ```
 
 ## Rules every request follows
@@ -53,6 +54,39 @@ exosphere-panel --db C:\exo\panel.db [--public ADDR] [--admin ADDR]
 | `POST /api/admin/users/{id}/reset-2fa` | admin session + CSRF | for a lost authenticator |
 
 Host administrators must set up 2FA on first sign-in (`must_enroll`).
+
+### Servers and who can use them
+
+Roles: the **host administrator** creates servers and sets limits, owners and
+deletions (admin door only); an **owner** (assigned by the administrator) has
+all 26 permissions on their server and manages its subusers but cannot create
+servers; a **subuser** has exactly the permissions an owner ticked. Someone with
+no access to a server gets `404`, never `403`, so server ids cannot be probed.
+
+| Method and path | Needs | Result |
+| --- | --- | --- |
+| `GET /api/permissions` | session | the 26 permission keys, each with `high_impact` |
+| `GET /api/servers` | session | the servers you can see, with your `role` and `permissions` |
+| `GET /api/servers/{id}` | session | one server, your role and permissions |
+| `POST /api/servers/{id}/rename` `{name}` | `settings.rename` + CSRF | |
+| `GET /api/servers/{id}/members` | owner or admin | subusers and their permissions |
+| `POST /api/servers/{id}/members` `{username, permissions:[...], confirm_high_impact}` | owner or admin + CSRF | adds an existing account or changes its permissions |
+| `POST /api/servers/{id}/members/{user_id}/remove` | owner or admin + CSRF | |
+| `POST /api/admin/servers` `{id, name, kind, memory_mib, cpu_cores, disk_gib, owner?}` | admin door | `kind` is `java`, `bedrock` or `custom`; checked against the host budget |
+| `POST /api/admin/servers/{id}/owner` `{username}` | admin door | the previous owner loses all access |
+| `POST /api/admin/servers/{id}/limits` `{memory_mib, cpu_cores, disk_gib}` | admin door | |
+| `POST /api/admin/servers/{id}/delete` | admin door | |
+
+Four permissions let a user run code as the server's limited account:
+`console.send`, `files.write`, `schedules.manage` and `startup.write`. Granting
+any of them is refused with `400` and a `high_impact` list until the request
+repeats with `"confirm_high_impact": true`. Subusers are existing accounts
+(the administrator creates accounts); there is no email invitation.
+
+Start the program with `--memory-mib`, `--cpu-cores` and `--disk-gib` (and
+optionally `--reserved-mib`, default 4096, kept back for Windows) so it knows
+how much of the PC can be given to servers. Without them, creating servers
+returns `503`.
 
 ## Trying it from PowerShell
 

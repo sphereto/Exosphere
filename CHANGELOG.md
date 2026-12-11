@@ -20,4 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   CSRF and host protections, first-run setup and user management. Host
   administration is only reachable on a loopback listener; administrators
   cannot sign in over the internet.
+- Servers: the host administrator creates servers (checked against the host's
+  CPU, memory and disk), assigns owners and sets limits; owners manage subusers
+  with the 26 per-server permissions, with a confirmation required for the
+  four that can run code. Strangers get 404.
 - CI on Linux and Windows, and a workflow that builds a Windows binary.

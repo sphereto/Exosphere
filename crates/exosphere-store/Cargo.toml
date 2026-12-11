@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 exosphere-auth = { path = "../exosphere-auth" }
+exosphere-core = { path = "../exosphere-core" }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 thiserror = "2"
 
