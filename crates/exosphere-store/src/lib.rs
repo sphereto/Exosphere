@@ -4,12 +4,17 @@
 //! expiry and lockout rules can be tested without waiting.
 
 mod auth;
+mod invites;
 mod servers;
 mod store;
 
 pub use auth::{
-    AdminError, Auth, AuthConfig, EnrollStart, LoginError, LoginOutcome, SessionError, SessionInfo,
-    PENDING_SECONDS,
+    AdminError, Auth, AuthConfig, EnrollStart, LoginError, LoginOutcome, ResetError, SessionError,
+    SessionInfo, PENDING_SECONDS,
+};
+pub use invites::{
+    AcceptError, Accepted, InviteCreated, InviteOutcome, InvitePreview, PendingInvite,
+    ResetRequest, INVITE_TTL, RESET_TTL,
 };
 pub use servers::{Member, Server, ServerError, ServerKind};
-pub use store::{AuditEntry, Store, StoreError, User, UserId};
+pub use store::{load_or_create_key, normalize_email, AuditEntry, Store, StoreError, User, UserId};

@@ -43,12 +43,13 @@ exosphere-panel --db C:\exo\panel.db [--public ADDR] [--admin ADDR]
 | `POST /api/login/code` `{code}` | pending cookie | `{"status":"signed_in","csrf"}`. `code` is the 6-digit code or a recovery code |
 | `POST /api/2fa/start` | pending cookie, or session + CSRF | `{"secret","otpauth_uri"}` |
 | `POST /api/2fa/confirm` `{code}` | same | `{"recovery_codes":[...],"signed_in", "csrf"?}` (shown once) |
-| `GET /api/me` | session | `{id, username, is_admin, totp_enabled, csrf}` |
+| `GET /api/me` | session | `{id, username, is_admin, totp_enabled, email, csrf}` |
 | `POST /api/logout` | session + CSRF | |
 | `POST /api/password` `{old, new}` | session + CSRF | signs out other devices |
 | `POST /api/setup` `{username, password}` | admin door | creates the host administrator, only while none exists |
 | `GET /api/admin/users` | admin session | list |
-| `POST /api/admin/users` `{username, password}` | admin session + CSRF | creates an ordinary user (never an admin) |
+| `POST /api/admin/users` `{username, password, email?}` | admin session + CSRF | creates an ordinary user (never an admin) |
+| `POST /api/admin/users/{id}/email` `{email}` | admin session + CSRF | sets the address, or clears it with `null`; `409` if another account uses it |
 | `POST /api/admin/users/{id}/disable` / `enable` | admin session + CSRF | |
 | `POST /api/admin/users/{id}/reset-password` `{password}` | admin session + CSRF | signs the user out everywhere |
 | `POST /api/admin/users/{id}/reset-2fa` | admin session + CSRF | for a lost authenticator |
@@ -80,13 +81,48 @@ no access to a server gets `404`, never `403`, so server ids cannot be probed.
 Four permissions let a user run code as the server's limited account:
 `console.send`, `files.write`, `schedules.manage` and `startup.write`. Granting
 any of them is refused with `400` and a `high_impact` list until the request
-repeats with `"confirm_high_impact": true`. Subusers are existing accounts
-(the administrator creates accounts); there is no email invitation.
+repeats with `"confirm_high_impact": true`. Subusers can be added by username
+(an existing account) or invited by email, below.
 
 Start the program with `--memory-mib`, `--cpu-cores` and `--disk-gib` (and
 optionally `--reserved-mib`, default 4096, kept back for Windows) so it knows
 how much of the PC can be given to servers. Without them, creating servers
 returns `503`.
+
+## Email: invitations, forgotten passwords, settings
+
+Sending needs the host administrator to save SMTP settings and the panel's
+public address first (see `docs/EMAIL.md`). Until then invitations return `503`
+and forgotten-password requests do nothing (but still answer `202`).
+
+Links in emails look like `https://panel.example.com/invite#<token>` and
+`https://panel.example.com/reset#<token>`. The token is after the `#` so it is
+never sent to a web server or written to a log; the page you build at `/invite`
+and `/reset` reads it from `location.hash` and sends it in a request body.
+The panel does not serve those pages yet.
+
+| Method and path | Needs | Result |
+| --- | --- | --- |
+| `POST /api/servers/{id}/invites` `{email, permissions:[...], confirm_high_impact?}` | owner or admin + CSRF | `201 {"status":"invited"}` and an email with a link, or `200 {"status":"added"}` if an account already uses that address (it is added at once and told by email). `429` when sending too much; `502` if the email could not be sent (the invite is withdrawn); `503` if email is not set up |
+| `GET /api/servers/{id}/invites` | owner or admin | pending invitations (never the token) |
+| `POST /api/servers/{id}/invites/{invite_id}/revoke` | owner or admin + CSRF | |
+| `POST /api/admin/servers/{id}/invite-owner` `{email}` | admin door | for a server with no owner; `{"status":"invited"}` or `{"status":"assigned"}` |
+| `POST /api/invite/preview` `{token}` | nothing | `{email, server_name, inviter, as_owner}`, or `410` |
+| `POST /api/invite/accept` `{token, username, password}` | nothing | creates the account with that email and the invited access, and signs it in (`{"status":"created","csrf"}`). `410` if the link is dead; a weak password or taken username leaves the link usable |
+| `POST /api/password/forgot` `{email}` | nothing | always `202` with the same body and about the same time (300 ms minimum) whether or not the address has an account. Host administrators never get a reset email |
+| `POST /api/password/reset/check` `{token}` | nothing | `{"valid":true}` or `410` |
+| `POST /api/password/reset` `{token, password}` | nothing | signs the account out everywhere; two-factor is still required at the next sign-in. The address is sent a notice |
+| `GET /api/admin/settings/mail` | admin session | `{ready, smtp:{host,port,security,username,password_set,from_address,from_name}\|null, public_url}`; the password is never returned |
+| `POST /api/admin/settings/mail` `{smtp:{...}\|null, public_url}` | admin session + CSRF | replaces the settings. Leave `password` out to keep the stored one. `security` is `tls`, `starttls` or `none` (`none` only for a server on this PC) |
+| `POST /api/admin/settings/mail/test` `{to}` | admin session + CSRF | sends a test email; on failure the reason is returned |
+
+Invitation rules: owners and the host admin can invite, only for permissions
+they hold; the link works once and expires after 7 days; it is checked again
+when used, so it stops working if the inviter was disabled, removed or lost the
+server. At most 10 invitations an hour and 40 a day per inviter, 3 a day per
+address, 50 pending per server (revoked and used ones still count). Reset
+links work once for 1 hour and only the newest works; at most 3 per account an
+hour.
 
 ## Trying it from PowerShell
 

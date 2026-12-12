@@ -10,6 +10,12 @@ const PW: &str = "correct horse battery staple";
 const IP: &str = "203.0.113.9";
 const UA: &str = "test-agent";
 
+/// Opens a file database with its key file next to it, as the panel does.
+fn open_at(path: &std::path::Path) -> Store {
+    let key = exosphere_store::load_or_create_key(&path.with_extension("key")).unwrap();
+    Store::open(path, key).unwrap()
+}
+
 fn auth() -> Auth {
     Auth::new(Store::open_in_memory().unwrap(), AuthConfig::default())
 }
@@ -380,7 +386,7 @@ fn half_finished_sign_in_times_out_and_dies_after_too_many_wrong_codes() {
 fn tokens_are_not_stored_in_the_database() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("panel.db");
-    let mut a = Auth::new(Store::open(&path).unwrap(), AuthConfig::default());
+    let mut a = Auth::new(open_at(&path), AuthConfig::default());
     a.store_mut().create_user("alice", PW, false, T0).unwrap();
     let LoginOutcome::SignedIn(s) = a.login_password("alice", PW, IP, UA, T0).unwrap() else {
         panic!()
@@ -399,7 +405,7 @@ fn tokens_are_not_stored_in_the_database() {
         }
     }
     // And the database survives a restart.
-    let mut a = Auth::new(Store::open(&path).unwrap(), AuthConfig::default());
+    let mut a = Auth::new(open_at(&path), AuthConfig::default());
     assert!(a.check_session(&s.token, T0 + 5).is_ok());
 }
 
@@ -583,11 +589,12 @@ fn audit_log_records_sign_ins_and_failures_without_secrets() {
 fn a_database_from_a_newer_version_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("panel.db");
-    drop(Store::open(&path).unwrap());
+    drop(open_at(&path));
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch("PRAGMA user_version = 999").unwrap();
     drop(conn);
-    assert!(matches!(Store::open(&path), Err(StoreError::TooNew)));
+    let key = exosphere_store::load_or_create_key(&path.with_extension("key")).unwrap();
+    assert!(matches!(Store::open(&path, key), Err(StoreError::TooNew)));
 }
 
 #[test]
@@ -629,4 +636,194 @@ fn only_an_admin_can_create_accounts_and_they_are_never_admins() {
         Err(AdminError::Store(StoreError::UsernameTaken))
     ));
     assert_eq!(a.store().admin_count().unwrap(), 1);
+}
+
+#[test]
+fn two_factor_secrets_are_encrypted_in_the_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("panel.db");
+    let mut a = Auth::new(open_at(&path), AuthConfig::default());
+    a.store_mut().create_user("alice", PW, false, T0).unwrap();
+    let LoginOutcome::SignedIn(s) = a.login_password("alice", PW, IP, UA, T0).unwrap() else {
+        panic!()
+    };
+    let start = a.enroll_start(&s.token, T0).unwrap();
+    let (_, _) = a
+        .enroll_confirm(&s.token, &code_at(&start.secret_base32, T0), IP, UA, T0)
+        .unwrap();
+    drop(a);
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let stored: String = conn
+        .query_row(
+            "SELECT totp_secret FROM users WHERE username='alice'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(stored.starts_with("enc1:"), "stored as {stored}");
+    assert!(!stored.contains(&start.secret_base32));
+    drop(conn);
+
+    // Survives a restart with the same key, and still verifies codes.
+    let mut a = Auth::new(open_at(&path), AuthConfig::default());
+    let LoginOutcome::NeedsCode { pending: p } =
+        a.login_password("alice", PW, IP, UA, T0 + 60).unwrap()
+    else {
+        panic!("expected a code prompt")
+    };
+    assert!(a
+        .login_code(
+            &p.token,
+            &code_at(&start.secret_base32, T0 + 90),
+            IP,
+            UA,
+            T0 + 90
+        )
+        .is_ok());
+}
+
+#[test]
+fn plain_secrets_from_before_encryption_still_work() {
+    let mut a = auth();
+    let id = a.store_mut().create_user("alice", PW, false, T0).unwrap();
+    let secret = Secret::generate();
+    a.store_mut()
+        .conn_for_tests()
+        .execute(
+            "UPDATE users SET totp_secret = ?2, totp_enabled = 1 WHERE id = ?1",
+            rusqlite::params![id, secret.to_base32()],
+        )
+        .unwrap();
+    let LoginOutcome::NeedsCode { pending: p } = a.login_password("alice", PW, IP, UA, T0).unwrap()
+    else {
+        panic!()
+    };
+    assert!(a
+        .login_code(&p.token, &code_at(&secret.to_base32(), T0), IP, UA, T0)
+        .is_ok());
+}
+
+#[test]
+fn a_damaged_key_file_is_an_error_not_a_new_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let key_path = dir.path().join("panel.key");
+    let first = exosphere_store::load_or_create_key(&key_path).unwrap();
+    let again = exosphere_store::load_or_create_key(&key_path).unwrap();
+    assert_eq!(first.to_text(), again.to_text());
+    std::fs::write(&key_path, "garbage").unwrap();
+    assert!(matches!(
+        exosphere_store::load_or_create_key(&key_path),
+        Err(StoreError::BadKeyFile)
+    ));
+    assert_eq!(std::fs::read_to_string(&key_path).unwrap(), "garbage");
+}
+
+#[test]
+fn email_addresses_are_checked_and_unique() {
+    use exosphere_store::normalize_email;
+    assert_eq!(
+        normalize_email("  Bob@Example.COM "),
+        Some("bob@example.com".into())
+    );
+    for bad in [
+        "",
+        "bob",
+        "bob@",
+        "@x.com",
+        "bob@x",
+        "a b@x.com",
+        "bob@x.com\r\nBcc: z@x.com",
+        "bob@-x.com",
+        "a..b@x.com",
+        "<b@x.com>",
+    ] {
+        assert_eq!(normalize_email(bad), None, "{bad:?}");
+    }
+    let mut a = auth();
+    let s = a.store_mut();
+    s.create_user_with_email("alice", PW, false, Some("Alice@Example.com"), T0)
+        .unwrap();
+    assert!(matches!(
+        s.create_user_with_email("alice2", PW, false, Some("alice@example.COM"), T0),
+        Err(StoreError::EmailTaken)
+    ));
+    assert!(matches!(
+        s.create_user_with_email("alice", PW, false, Some("other@example.com"), T0),
+        Err(StoreError::UsernameTaken)
+    ));
+    assert_eq!(
+        s.find_user_by_email("ALICE@example.com")
+            .unwrap()
+            .unwrap()
+            .username,
+        "alice"
+    );
+}
+
+#[test]
+fn stored_passwords_are_encrypted_and_need_the_same_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("panel.db");
+    let mut s = open_at(&path);
+    s.set_settings(&[
+        ("smtp.host", Some("smtp.example.com"), false),
+        ("smtp.password", Some("hunter2-hunter2"), true),
+    ])
+    .unwrap();
+    assert_eq!(
+        s.get_secret_setting("smtp.password").unwrap().as_deref(),
+        Some("hunter2-hunter2")
+    );
+    assert_eq!(
+        s.get_setting("smtp.host").unwrap().as_deref(),
+        Some("smtp.example.com")
+    );
+    drop(s);
+
+    // Nothing readable on disk.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let raw: String = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'smtp.password'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        raw.starts_with("enc1:") && !raw.contains("hunter2"),
+        "{raw}"
+    );
+    drop(conn);
+
+    // The same key reads it back after a restart; another key cannot.
+    let s = open_at(&path);
+    assert_eq!(
+        s.get_secret_setting("smtp.password").unwrap().as_deref(),
+        Some("hunter2-hunter2")
+    );
+    drop(s);
+    let other = Store::open(&path, exosphere_auth::secretbox::SecretKey::generate()).unwrap();
+    assert_eq!(other.get_secret_setting("smtp.password").unwrap(), None);
+
+    // A value moved to another setting name does not decrypt there.
+    let mut s = open_at(&path);
+    let sealed = s.get_setting("smtp.password").unwrap().unwrap();
+    s.set_setting("other.secret", &sealed).unwrap();
+    assert_eq!(s.get_secret_setting("other.secret").unwrap(), None);
+
+    // Removing, and all-or-nothing changes.
+    s.set_settings(&[("smtp.password", None, true)]).unwrap();
+    assert_eq!(s.get_setting("smtp.password").unwrap(), None);
+    s.conn_for_tests()
+        .execute_batch("CREATE TRIGGER boom BEFORE INSERT ON settings WHEN NEW.key = 'b' BEGIN SELECT RAISE(ABORT, 'no'); END;")
+        .unwrap();
+    assert!(s
+        .set_settings(&[("a", Some("1"), false), ("b", Some("2"), false)])
+        .is_err());
+    assert_eq!(
+        s.get_setting("a").unwrap(),
+        None,
+        "the first change was rolled back"
+    );
 }

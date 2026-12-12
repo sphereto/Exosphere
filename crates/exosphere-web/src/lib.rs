@@ -16,6 +16,9 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod account_mail;
+mod mail;
+
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State};
 use axum::http::header::{CONTENT_TYPE, COOKIE, HOST, ORIGIN, RETRY_AFTER, SET_COOKIE};
@@ -28,6 +31,7 @@ use exosphere_auth::password::MAX_BYTES as MAX_PASSWORD_BYTES;
 use exosphere_auth::session::csrf_matches;
 use exosphere_core::limits::{HostBudget, ServerLimits};
 use exosphere_core::perm::{Permission, PermissionSet};
+use exosphere_mail::{Mailer, SmtpMailer};
 use exosphere_store::{
     AdminError, Auth, LoginError, LoginOutcome, ServerError, ServerKind, SessionError, SessionInfo,
     StoreError, PENDING_SECONDS,
@@ -57,6 +61,7 @@ pub struct WebConfig {
 pub struct Shared {
     auth: Mutex<Auth>,
     now: Box<dyn Fn() -> u64 + Send + Sync>,
+    mailer: Arc<dyn Mailer>,
     cfg: WebConfig,
 }
 
@@ -74,9 +79,21 @@ pub fn shared_with_clock(
     cfg: WebConfig,
     clock: impl Fn() -> u64 + Send + Sync + 'static,
 ) -> Arc<Shared> {
+    shared_with_mailer(auth, cfg, Arc::new(SmtpMailer), clock)
+}
+
+/// Like [`shared_with_clock`] with a chosen mail sender (tests pass one that
+/// keeps messages in memory).
+pub fn shared_with_mailer(
+    auth: Auth,
+    cfg: WebConfig,
+    mailer: Arc<dyn Mailer>,
+    clock: impl Fn() -> u64 + Send + Sync + 'static,
+) -> Arc<Shared> {
     Arc::new(Shared {
         auth: Mutex::new(auth),
         now: Box::new(clock),
+        mailer,
         cfg,
     })
 }
@@ -150,11 +167,46 @@ fn build(st: AppState) -> Router {
         .route(
             "/api/servers/{id}/members/{user}/remove",
             post(member_remove),
-        );
+        )
+        .route(
+            "/api/servers/{id}/invites",
+            get(account_mail::invites_list).post(account_mail::invite_create),
+        )
+        .route(
+            "/api/servers/{id}/invites/{invite}/revoke",
+            post(account_mail::invite_revoke),
+        )
+        .route("/api/invite/preview", post(account_mail::invite_preview))
+        .route("/api/invite/accept", post(account_mail::invite_accept))
+        .route("/api/password/forgot", post(account_mail::password_forgot))
+        .route(
+            "/api/password/reset/check",
+            post(account_mail::password_reset_check),
+        )
+        .route("/api/password/reset", post(account_mail::password_reset));
     if st.door == Door::Admin {
         r = r
             .route("/api/setup", post(setup))
-            .route("/api/admin/users", get(admin_list).post(admin_create))
+            .route(
+                "/api/admin/users",
+                get(admin_list).post(account_mail::admin_user_create),
+            )
+            .route(
+                "/api/admin/users/{id}/email",
+                post(account_mail::admin_user_email),
+            )
+            .route(
+                "/api/admin/settings/mail",
+                get(account_mail::mail_settings_get).post(account_mail::mail_settings_set),
+            )
+            .route(
+                "/api/admin/settings/mail/test",
+                post(account_mail::mail_test),
+            )
+            .route(
+                "/api/admin/servers/{id}/invite-owner",
+                post(account_mail::invite_owner),
+            )
             .route("/api/admin/users/{id}/disable", post(admin_disable))
             .route("/api/admin/users/{id}/enable", post(admin_enable))
             .route(
@@ -263,7 +315,10 @@ fn store_err(e: StoreError) -> ApiError {
         StoreError::InvalidUsername | StoreError::Password(_) => {
             ApiError::new(StatusCode::BAD_REQUEST, e.to_string())
         }
-        StoreError::AdminExists => ApiError::new(StatusCode::CONFLICT, e.to_string()),
+        StoreError::AdminExists | StoreError::EmailTaken => {
+            ApiError::new(StatusCode::CONFLICT, e.to_string())
+        }
+        StoreError::InvalidEmail => ApiError::new(StatusCode::BAD_REQUEST, e.to_string()),
         StoreError::NotFound => ApiError::new(StatusCode::NOT_FOUND, "not found"),
         other => ApiError::internal(&other),
     }
@@ -697,7 +752,7 @@ async fn me(State(st): State<AppState>, headers: HeaderMap) -> Result<Response, 
     let u = info.user;
     Ok(ok(
         StatusCode::OK,
-        json!({ "id": u.id, "username": u.username, "is_admin": u.is_admin, "totp_enabled": u.totp_enabled, "csrf": info.csrf }),
+        json!({ "id": u.id, "username": u.username, "is_admin": u.is_admin, "totp_enabled": u.totp_enabled, "email": u.email, "csrf": info.csrf }),
     ))
 }
 
@@ -781,27 +836,9 @@ async fn admin_list(State(st): State<AppState>, headers: HeaderMap) -> Result<Re
         .map_err(store_err)?;
     let list: Vec<Value> = users
         .into_iter()
-        .map(|u| json!({ "id": u.id, "username": u.username, "is_admin": u.is_admin, "disabled": u.disabled, "totp_enabled": u.totp_enabled }))
+        .map(|u| json!({ "id": u.id, "username": u.username, "is_admin": u.is_admin, "disabled": u.disabled, "totp_enabled": u.totp_enabled, "email": u.email }))
         .collect();
     Ok(ok(StatusCode::OK, json!({ "users": list })))
-}
-
-async fn admin_create(
-    State(st): State<AppState>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, ApiError> {
-    let b: NewUserBody = parse(&body)?;
-    if let Some(e) = too_long(&b.username, &b.password) {
-        return Err(e);
-    }
-    let me = require_admin(&st, &headers, true).await?;
-    let id = with_auth(&st, move |a, now| {
-        a.admin_create_user(me.user.id, &b.username, &b.password, now)
-    })
-    .await?
-    .map_err(admin_err)?;
-    Ok(ok(StatusCode::CREATED, json!({ "id": id })))
 }
 
 async fn admin_disable(
@@ -884,6 +921,7 @@ fn server_err(e: ServerError) -> ApiError {
                 Some(json!({ "high_impact": list.iter().map(|p| p.key()).collect::<Vec<_>>() }));
             err
         }
+        ServerError::RateLimited(m) => ApiError::new(StatusCode::TOO_MANY_REQUESTS, m),
         ServerError::Store(s) => store_err(s),
     }
 }

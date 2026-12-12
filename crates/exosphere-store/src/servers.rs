@@ -82,6 +82,8 @@ pub enum ServerError {
     #[error("these permissions can run code on the host as the server's account and must be confirmed: {}",
         .0.iter().map(|p| p.key()).collect::<Vec<_>>().join(", "))]
     HighImpactUnconfirmed(Vec<Permission>),
+    #[error("{0}")]
+    RateLimited(String),
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -104,7 +106,7 @@ impl From<GrantError> for ServerError {
     }
 }
 
-fn parse_permissions(text: &str) -> PermissionSet {
+pub(crate) fn parse_permissions(text: &str) -> PermissionSet {
     // A key this version does not know (written by a newer one) is ignored,
     // so it can only ever mean less access, never more.
     let mut set = PermissionSet::empty();
@@ -116,7 +118,7 @@ fn parse_permissions(text: &str) -> PermissionSet {
     set
 }
 
-fn join_permissions(set: &PermissionSet) -> String {
+pub(crate) fn join_permissions(set: &PermissionSet) -> String {
     set.iter().map(|p| p.key()).collect::<Vec<_>>().join(",")
 }
 
@@ -150,13 +152,13 @@ fn server_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Server> {
 }
 
 impl Store {
-    fn actor(&self, id: UserId) -> Result<User, ServerError> {
+    pub(crate) fn actor(&self, id: UserId) -> Result<User, ServerError> {
         self.get_user(id)?
             .filter(|u| !u.disabled)
             .ok_or(ServerError::NotFound)
     }
 
-    fn admin_actor(&self, id: UserId) -> Result<User, ServerError> {
+    pub(crate) fn admin_actor(&self, id: UserId) -> Result<User, ServerError> {
         let u = self.actor(id)?;
         if u.is_admin {
             Ok(u)
@@ -167,7 +169,7 @@ impl Store {
         }
     }
 
-    fn server_row(&self, id: &str) -> Result<Option<Server>, ServerError> {
+    pub(crate) fn server_row(&self, id: &str) -> Result<Option<Server>, ServerError> {
         Ok(self
             .conn
             .query_row(
@@ -208,7 +210,7 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    fn eligible_owner(&self, id: UserId) -> Result<User, ServerError> {
+    pub(crate) fn eligible_owner(&self, id: UserId) -> Result<User, ServerError> {
         let u = self
             .get_user(id)?
             .ok_or_else(|| ServerError::Invalid("no such user".into()))?;

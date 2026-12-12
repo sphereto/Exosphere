@@ -2,7 +2,7 @@
 //! `exosphere-panel`: starts the public and host-admin listeners.
 //!
 //! ```text
-//! exosphere-panel --db C:\exo\panel.db \
+//! exosphere-panel --db C:\exo\panel.db [--key C:\exo\panel.key] \
 //!     [--public 127.0.0.1:8080] [--admin 127.0.0.1:8745] \
 //!     [--host panel.example.com]... [--secure-cookies] [--trust-forwarded-for] \
 //!     [--memory-mib N --cpu-cores N --disk-gib N [--reserved-mib N]]
@@ -19,11 +19,12 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use exosphere_core::limits::HostBudget;
-use exosphere_store::{Auth, AuthConfig, Store};
+use exosphere_store::{load_or_create_key, Auth, AuthConfig, Store};
 use exosphere_web::{admin_router, public_router, shared, WebConfig};
 
 struct Args {
     db: PathBuf,
+    key: PathBuf,
     public: SocketAddr,
     admin: SocketAddr,
     cfg: WebConfig,
@@ -31,6 +32,7 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut db = None;
+    let mut key = None;
     let mut public: SocketAddr = "127.0.0.1:8080".parse().unwrap();
     let mut admin: SocketAddr = "127.0.0.1:8745".parse().unwrap();
     let mut cfg = WebConfig::default();
@@ -40,6 +42,7 @@ fn parse_args() -> Result<Args, String> {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--db" => db = Some(PathBuf::from(value()?)),
+            "--key" => key = Some(PathBuf::from(value()?)),
             "--public" => public = value()?.parse().map_err(|_| "bad --public address")?,
             "--admin" => admin = value()?.parse().map_err(|_| "bad --admin address")?,
             "--host" => cfg.public_hosts.push(value()?),
@@ -68,8 +71,14 @@ fn parse_args() -> Result<Args, String> {
     if public == admin {
         return Err("--public and --admin must be different addresses".into());
     }
+    let db: PathBuf = db.ok_or("--db is required")?;
+    // The key that encrypts stored secrets lives beside the database unless
+    // told otherwise. Keeping it elsewhere (another drive, a USB stick) is
+    // better: a stolen database alone is then useless.
+    let key = key.unwrap_or_else(|| PathBuf::from(format!("{}.key", db.display())));
     Ok(Args {
-        db: db.ok_or("--db is required")?,
+        db,
+        key,
         public,
         admin,
         cfg,
@@ -89,9 +98,25 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), String> {
     let args = parse_args()?;
-    let store =
-        Store::open(&args.db).map_err(|e| format!("cannot open {}: {e}", args.db.display()))?;
+    let key_is_new = !args.key.exists();
+    let key = load_or_create_key(&args.key)
+        .map_err(|e| format!("secret key {}: {e}", args.key.display()))?;
+    if key_is_new {
+        eprintln!(
+            "created a new secret key at {}. Back it up with the database: without it, stored two-factor secrets and the mail password cannot be read.",
+            args.key.display()
+        );
+    }
+    let store = Store::open(&args.db, key)
+        .map_err(|e| format!("cannot open {}: {e}", args.db.display()))?;
     let admins = store.admin_count().map_err(|e| e.to_string())?;
+    if store
+        .get_setting("smtp.host")
+        .map_err(|e| e.to_string())?
+        .is_none()
+    {
+        eprintln!("note: email is not set up, so invitations and password reset by email are off. Set it on the admin door: POST /api/admin/settings/mail");
+    }
     let shared = shared(Auth::new(store, AuthConfig::default()), args.cfg.clone());
 
     let public = tokio::net::TcpListener::bind(args.public)

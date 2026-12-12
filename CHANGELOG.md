@@ -25,3 +25,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with the 26 per-server permissions, with a confirmation required for the
   four that can run code. Strangers get 404.
 - CI on Linux and Windows, and a workflow that builds a Windows binary.
+- Email (`exosphere-mail`, SMTP over TLS or STARTTLS, plain text only): invite
+  people to a server by email (single-use links, 7 days, rate limited,
+  re-checked when used), invite a server's first owner, forgotten-password
+  reset links (generic answer, host admins excluded, signs out every device,
+  two-factor still required), and host-admin SMTP settings with a test email.
+  Accounts can have an email address (unique, set by the host admin or by
+  accepting an invite).
+- Secrets in the database (two-factor secrets, the SMTP password) are
+  encrypted with a key in a separate file (`<db>.key`, `--key` to move it).
+  Older plain values still work. The program refuses to start with a damaged
+  key file rather than making a new one.

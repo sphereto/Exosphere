@@ -37,6 +37,12 @@ commands. Ctrl-C stops the server cleanly. The WebSocket is
 `ws://127.0.0.1:8750/console?token=...`; it only binds to loopback and has no
 sign-in beyond the token, so it is a test tool, not something to expose.
 
+## Email
+
+Invitations, forgotten-password links and user management by email need an
+SMTP account. The host administrator sets it up from the host PC; see
+[docs/EMAIL.md](docs/EMAIL.md).
+
 ## Download
 
 Windows builds are produced by CI, so you do not need to compile anything
@@ -46,12 +52,15 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
 
 ## What is verified
 
-- **Linux, automated:** 39 core tests, 6 supervisor unit tests, 9 supervisor
-  process tests, 11 WebSocket and permission tests, 24 auth tests (including
-  the RFC 4226 and RFC 6238 test vectors), 21 sign-in flow tests, 15 server-access tests and 24 HTTP API
-  tests. The panel binary was also smoke-tested with curl. All pass; the suite was
-  run 15 times in a row without failure after one test bug was fixed (the
-  auth and store tests were run once).
+- **Linux, automated:** 39 core tests, 15 supervisor tests, 11 WebSocket and
+  permission tests, 28 auth tests (including the RFC 4226 and RFC 6238 test
+  vectors), 26 sign-in and storage tests, 17 invitation and password-reset
+  tests, 15 server-access tests, 9 mail tests (against a fake SMTP server) and
+  35 HTTP API tests. The panel binary was also run for real with its real SMTP
+  sender against a local mail sink: invite, accept, forgotten password and reset
+  all worked end to end.
+- **Not tested:** sending through a real provider over TLS or STARTTLS (the
+  tests use an unencrypted local sink), and the Windows runtime.
 - **Windows, CI:** the maintainer reports that the workspace compiles and the
   CI tests pass on `windows-latest`. The process tests that need `/bin/sh` are
   unix-only and do not run there.

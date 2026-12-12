@@ -5,6 +5,7 @@
 
 pub mod password;
 pub mod recovery;
+pub mod secretbox;
 pub mod session;
 pub mod throttle;
 pub mod totp;
@@ -31,4 +32,36 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 
 pub(crate) fn sha256_hex(data: &[u8]) -> String {
     hex(&Sha256::digest(data))
+}
+
+/// A fresh single-use link token (invite or password reset): returns the
+/// token to put in the email and the hash to store. 256 bits of randomness,
+/// so the hash only has to hide the token from someone who reads the
+/// database; it does not need to be slow.
+pub fn new_link_token() -> (String, String) {
+    let token = hex(&random::<32>());
+    let hash = sha256_hex(token.as_bytes());
+    (token, hash)
+}
+
+/// The stored form of a link token received from a user.
+pub fn hash_link_token(token: &str) -> String {
+    sha256_hex(token.trim().as_bytes())
+}
+
+#[cfg(test)]
+mod link_token_tests {
+    use super::*;
+
+    #[test]
+    fn tokens_are_long_unique_and_hash_back() {
+        let (a, ha) = new_link_token();
+        let (b, hb) = new_link_token();
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+        assert_ne!(ha, hb);
+        assert_eq!(hash_link_token(&a), ha);
+        assert_eq!(hash_link_token(&format!(" {a}\n")), ha);
+        assert_ne!(ha, a);
+    }
 }

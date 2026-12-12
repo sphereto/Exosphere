@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use exosphere_auth::password::PasswordError;
+use exosphere_auth::secretbox::SecretKey;
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub type UserId = i64;
@@ -24,6 +25,14 @@ pub enum StoreError {
     AdminExists,
     #[error("database was created by a newer version of Exosphere Panel")]
     TooNew,
+    #[error("that email address is not valid")]
+    InvalidEmail,
+    #[error("an account with that email address already exists")]
+    EmailTaken,
+    #[error("the secret key file exists but is not valid; restore it from a backup")]
+    BadKeyFile,
+    #[error("cannot use the secret key file: {0}")]
+    KeyFile(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +42,7 @@ pub struct User {
     pub is_admin: bool,
     pub disabled: bool,
     pub totp_enabled: bool,
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,10 +116,43 @@ CREATE TABLE server_members (
 );
 CREATE INDEX server_members_user ON server_members(user_id);
 ",
+    "
+ALTER TABLE users ADD COLUMN email TEXT COLLATE NOCASE;
+CREATE UNIQUE INDEX users_email ON users(email) WHERE email IS NOT NULL;
+CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE invites (
+    id          INTEGER PRIMARY KEY,
+    token_hash  TEXT NOT NULL UNIQUE,
+    email       TEXT NOT NULL COLLATE NOCASE,
+    server_id   TEXT REFERENCES servers(id) ON DELETE CASCADE,
+    permissions TEXT NOT NULL DEFAULT '',
+    as_owner    INTEGER NOT NULL DEFAULT 0,
+    invited_by  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  INTEGER NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    accepted_at INTEGER,
+    revoked     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX invites_email ON invites(email);
+CREATE INDEX invites_server ON invites(server_id);
+CREATE INDEX invites_inviter ON invites(invited_by, created_at);
+CREATE TABLE password_resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX password_resets_user ON password_resets(user_id, created_at);
+",
 ];
 
 pub struct Store {
     pub(crate) conn: Connection,
+    pub(crate) key: SecretKey,
 }
 
 pub(crate) struct SessionRow {
@@ -128,7 +171,77 @@ pub(crate) struct UserRow {
     pub totp_last_step: Option<u64>,
 }
 
-fn valid_username(name: &str) -> bool {
+/// Trims, lowercases and checks an email address. Deliberately strict: the
+/// address is used as an identity and in mail headers.
+pub fn normalize_email(raw: &str) -> Option<String> {
+    let e = raw.trim().to_ascii_lowercase();
+    let (local, domain) = e.split_once('@')?;
+    let ok_local = !local.is_empty()
+        && local.len() <= 64
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+/=?^_`{|}~.-".contains(&b));
+    let ok_domain = domain.len() <= 253
+        && domain.contains('.')
+        && domain.split('.').all(|l| {
+            !l.is_empty()
+                && l.len() <= 63
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        });
+    (e.len() <= 254 && ok_local && ok_domain).then_some(e)
+}
+
+/// Reads the database key from `path`, creating it on first run. An existing
+/// file that cannot be read is an error: generating a new key would make every
+/// stored secret unreadable.
+pub fn load_or_create_key(path: &Path) -> Result<SecretKey, StoreError> {
+    use std::io::Write;
+    match std::fs::read_to_string(path) {
+        Ok(text) => SecretKey::from_text(&text).map_err(|_| StoreError::BadKeyFile),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let key = SecretKey::generate();
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts
+                .open(path)
+                .map_err(|e| StoreError::KeyFile(e.to_string()))?;
+            f.write_all(key.to_text().as_bytes())
+                .map_err(|e| StoreError::KeyFile(e.to_string()))?;
+            f.sync_all()
+                .map_err(|e| StoreError::KeyFile(e.to_string()))?;
+            Ok(key)
+        }
+        Err(e) => Err(StoreError::KeyFile(e.to_string())),
+    }
+}
+
+/// Turns a failed `INSERT INTO users` into the right error.
+pub(crate) fn user_insert_error(e: rusqlite::Error) -> StoreError {
+    match e {
+        rusqlite::Error::SqliteFailure(f, msg)
+            if f.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            if msg.as_deref().is_some_and(|m| m.contains("email")) {
+                StoreError::EmailTaken
+            } else {
+                StoreError::UsernameTaken
+            }
+        }
+        e => e.into(),
+    }
+}
+
+pub(crate) fn valid_username(name: &str) -> bool {
     (3..=32).contains(&name.len())
         && name
             .bytes()
@@ -136,20 +249,23 @@ fn valid_username(name: &str) -> bool {
 }
 
 impl Store {
-    pub fn open(path: &Path) -> Result<Store, StoreError> {
-        Self::init(Connection::open(path)?)
+    /// Opens (creating if needed) the database at `path`. `key` encrypts the
+    /// secrets stored in it; see [`load_or_create_key`].
+    pub fn open(path: &Path, key: SecretKey) -> Result<Store, StoreError> {
+        Self::init(Connection::open(path)?, key)
     }
 
+    /// A throwaway database with a random key, for tests.
     pub fn open_in_memory() -> Result<Store, StoreError> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, SecretKey::generate())
     }
 
-    fn init(conn: Connection) -> Result<Store, StoreError> {
+    fn init(conn: Connection, key: SecretKey) -> Result<Store, StoreError> {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(
             "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
         )?;
-        let mut store = Store { conn };
+        let mut store = Store { conn, key };
         store.migrate()?;
         Ok(store)
     }
@@ -190,23 +306,33 @@ impl Store {
         is_admin: bool,
         now: u64,
     ) -> Result<UserId, StoreError> {
+        self.create_user_with_email(username, password, is_admin, None, now)
+    }
+
+    pub fn create_user_with_email(
+        &mut self,
+        username: &str,
+        password: &str,
+        is_admin: bool,
+        email: Option<&str>,
+        now: u64,
+    ) -> Result<UserId, StoreError> {
         if !valid_username(username) {
             return Err(StoreError::InvalidUsername);
         }
+        let email = match email {
+            Some(e) => Some(normalize_email(e).ok_or(StoreError::InvalidEmail)?),
+            None => None,
+        };
         exosphere_auth::password::check_policy(username, password)?;
         let hash = exosphere_auth::password::hash_password(password);
         let r = self.conn.execute(
-            "INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![username, hash, is_admin, now as i64],
+            "INSERT INTO users (username, password_hash, is_admin, email, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![username, hash, is_admin, email, now as i64],
         );
         match r {
             Ok(_) => Ok(self.conn.last_insert_rowid()),
-            Err(rusqlite::Error::SqliteFailure(e, _))
-                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
-            {
-                Err(StoreError::UsernameTaken)
-            }
-            Err(e) => Err(e.into()),
+            Err(e) => Err(user_insert_error(e)),
         }
     }
 
@@ -243,7 +369,7 @@ impl Store {
         p: impl rusqlite::Params,
     ) -> Result<Option<UserRow>, StoreError> {
         let sql = format!(
-            "SELECT id, username, is_admin, disabled, totp_enabled, password_hash, totp_secret, totp_pending_secret, totp_last_step FROM users {filter}"
+            "SELECT id, username, is_admin, disabled, totp_enabled, password_hash, totp_secret, totp_pending_secret, totp_last_step, email FROM users {filter}"
         );
         Ok(self
             .conn
@@ -255,6 +381,7 @@ impl Store {
                         is_admin: r.get(2)?,
                         disabled: r.get(3)?,
                         totp_enabled: r.get(4)?,
+                        email: r.get(9)?,
                     },
                     password_hash: r.get(5)?,
                     totp_secret: r.get(6)?,
@@ -284,7 +411,7 @@ impl Store {
 
     pub fn list_users(&self) -> Result<Vec<User>, StoreError> {
         let mut st = self.conn.prepare(
-            "SELECT id, username, is_admin, disabled, totp_enabled FROM users ORDER BY username",
+            "SELECT id, username, is_admin, disabled, totp_enabled, email FROM users ORDER BY username",
         )?;
         let rows = st.query_map([], |r| {
             Ok(User {
@@ -293,6 +420,7 @@ impl Store {
                 is_admin: r.get(2)?,
                 disabled: r.get(3)?,
                 totp_enabled: r.get(4)?,
+                email: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -412,5 +540,117 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
+impl Store {
+    pub fn find_user_by_email(&self, email: &str) -> Result<Option<User>, StoreError> {
+        let Some(e) = normalize_email(email) else {
+            return Ok(None);
+        };
+        Ok(self
+            .user_row("WHERE email = ?1", params![e])?
+            .map(|r| r.user))
+    }
+
+    /// Sets or clears an account's email address.
+    pub fn set_email(&mut self, user: UserId, email: Option<&str>) -> Result<(), StoreError> {
+        let email = match email {
+            Some(e) => Some(normalize_email(e).ok_or(StoreError::InvalidEmail)?),
+            None => None,
+        };
+        match self.conn.execute(
+            "UPDATE users SET email = ?2 WHERE id = ?1",
+            params![user, email],
+        ) {
+            Ok(0) => Err(StoreError::NotFound),
+            Ok(_) => Ok(()),
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                Err(StoreError::EmailTaken)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    /// Applies several settings at once, all or nothing. Each item is
+    /// `(key, value, sealed)`; a `None` value removes the key. Sealed values
+    /// are encrypted with the database key.
+    pub fn set_settings(&mut self, items: &[(&str, Option<&str>, bool)]) -> Result<(), StoreError> {
+        let sealed: Vec<Option<String>> = items
+            .iter()
+            .map(|(k, v, seal)| {
+                v.map(|v| {
+                    if *seal {
+                        self.key.seal(v, &format!("setting:{k}"))
+                    } else {
+                        v.to_string()
+                    }
+                })
+            })
+            .collect();
+        let tx = self.conn.transaction()?;
+        for ((key, _, _), value) in items.iter().zip(sealed) {
+            match value {
+                Some(v) => tx.execute(
+                    "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                    params![key, v],
+                )?,
+                None => tx.execute("DELETE FROM settings WHERE key = ?1", params![key])?,
+            };
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_setting(&self, key: &str) -> Result<(), StoreError> {
+        self.conn
+            .execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        Ok(())
+    }
+
+    /// A setting stored encrypted (passwords and the like).
+    pub fn set_secret_setting(&self, key: &str, value: &str) -> Result<(), StoreError> {
+        self.set_setting(key, &self.key.seal(value, &format!("setting:{key}")))
+    }
+
+    pub fn get_secret_setting(&self, key: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .get_setting(key)?
+            .and_then(|v| self.key.open(&v, &format!("setting:{key}"))))
+    }
+
+    pub(crate) fn seal_totp(&self, user: UserId, secret_base32: &str) -> String {
+        self.key.seal(secret_base32, &format!("totp:{user}"))
+    }
+
+    /// Reads a stored 2FA secret. Values stored before encryption existed are
+    /// plain base32 and still accepted.
+    pub(crate) fn open_totp(&self, user: UserId, stored: &str) -> Option<String> {
+        if exosphere_auth::secretbox::is_sealed(stored) {
+            self.key.open(stored, &format!("totp:{user}"))
+        } else {
+            Some(stored.to_string())
+        }
     }
 }

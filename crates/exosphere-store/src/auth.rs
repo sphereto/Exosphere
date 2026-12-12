@@ -12,6 +12,7 @@ use exosphere_auth::throttle::{Locked, Policy, Throttle};
 use exosphere_auth::totp::{self, Secret};
 use rusqlite::params;
 
+use crate::invites::{AcceptError, ResetRequest};
 use crate::store::{SessionRow, Store, StoreError, User, UserId, UserRow};
 
 /// How long a half-finished sign-in (password done, code not yet) stays valid.
@@ -111,12 +112,26 @@ pub enum AdminError {
     Store(#[from] StoreError),
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum ResetError {
+    #[error(transparent)]
+    Locked(#[from] Locked),
+    /// Unknown, expired or already used.
+    #[error("this password reset link is not valid any more")]
+    InvalidLink,
+    #[error(transparent)]
+    Password(#[from] PasswordError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
 pub struct Auth {
     store: Store,
     cfg: AuthConfig,
     by_user: Throttle,
     by_ip: Throttle,
     by_code: Throttle,
+    by_reset: Throttle,
 }
 
 fn clean_for_log(s: &str) -> String {
@@ -131,6 +146,7 @@ impl Auth {
             by_user: Throttle::new(Policy::LOGIN),
             by_ip: Throttle::new(Policy::LOGIN),
             by_code: Throttle::new(Policy::LOGIN),
+            by_reset: Throttle::new(Policy::LOGIN),
         }
     }
 
@@ -140,6 +156,52 @@ impl Auth {
 
     pub fn store_mut(&mut self) -> &mut Store {
         &mut self.store
+    }
+
+    // ---- forgotten password ----
+
+    /// Starts a reset for whoever uses `email`. `Ok(None)` means nothing
+    /// should be sent (no such account, a host admin, disabled, or asked too
+    /// often); callers must answer the same way in every case so the response
+    /// does not reveal which addresses have accounts.
+    pub fn request_password_reset(
+        &mut self,
+        email: &str,
+        ip: &str,
+        now: u64,
+    ) -> Result<Option<ResetRequest>, ResetError> {
+        let key = format!("ask:{ip}");
+        self.by_reset.check(&key, now)?;
+        // Every request counts, so one address cannot ask without limit.
+        let _ = self.by_reset.fail(&key, now);
+        Ok(self.store.create_password_reset(email, now)?)
+    }
+
+    /// Uses a reset link to set a new password. Signs the account out
+    /// everywhere. Two-factor, if set up, is still required afterwards.
+    pub fn reset_password(
+        &mut self,
+        token: &str,
+        new_password: &str,
+        ip: &str,
+        now: u64,
+    ) -> Result<User, ResetError> {
+        let key = format!("use:{ip}");
+        self.by_reset.check(&key, now)?;
+        match self.store.redeem_password_reset(token, new_password, now) {
+            Ok(user) => {
+                self.by_reset.success(&key);
+                self.store
+                    .audit(Some(user.id), "password_changed_by_reset", "", ip, now)?;
+                Ok(user)
+            }
+            Err(AcceptError::InvalidLink) => {
+                let _ = self.by_reset.fail(&key, now);
+                Err(ResetError::InvalidLink)
+            }
+            Err(AcceptError::Store(StoreError::Password(e))) => Err(ResetError::Password(e)),
+            Err(AcceptError::Store(e)) => Err(ResetError::Store(e)),
+        }
     }
 
     // ---- step 1: password ----
@@ -259,7 +321,11 @@ impl Auth {
         self.by_code.check(&tkey, now)?;
         self.by_ip.check(&ikey, now)?;
 
-        let secret = user.totp_secret.as_deref().and_then(Secret::from_base32);
+        let secret = user
+            .totp_secret
+            .as_deref()
+            .and_then(|s| self.store.open_totp(uid, s))
+            .and_then(|s| Secret::from_base32(&s));
         let mut how = None;
         if let Some(step) = secret
             .as_ref()
@@ -312,7 +378,10 @@ impl Auth {
             .conn
             .execute(
                 "UPDATE users SET totp_pending_secret = ?2 WHERE id = ?1",
-                params![user.user.id, secret.to_base32()],
+                params![
+                    user.user.id,
+                    self.store.seal_totp(user.user.id, &secret.to_base32())
+                ],
             )
             .map_err(StoreError::from)?;
         Ok(EnrollStart {
@@ -342,7 +411,8 @@ impl Auth {
         let pending = user
             .totp_pending_secret
             .as_deref()
-            .and_then(Secret::from_base32)
+            .and_then(|s| self.store.open_totp(uid, s))
+            .and_then(|s| Secret::from_base32(&s))
             .ok_or(LoginError::NoEnrollment)?;
         let Some(step) = totp::verify(&pending, code, now, None) else {
             self.by_code.fail(&tkey, now)?;
@@ -478,8 +548,21 @@ impl Auth {
         password: &str,
         now: u64,
     ) -> Result<UserId, AdminError> {
+        self.admin_create_user_with_email(acting, username, password, None, now)
+    }
+
+    pub fn admin_create_user_with_email(
+        &mut self,
+        acting: UserId,
+        username: &str,
+        password: &str,
+        email: Option<&str>,
+        now: u64,
+    ) -> Result<UserId, AdminError> {
         self.require_admin(acting)?;
-        let id = self.store.create_user(username, password, false, now)?;
+        let id = self
+            .store
+            .create_user_with_email(username, password, false, email, now)?;
         self.store
             .audit(Some(acting), "user_created", username, "host", now)?;
         Ok(id)
