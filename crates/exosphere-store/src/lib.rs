@@ -6,6 +6,7 @@
 mod auth;
 mod invites;
 mod servers;
+mod startup;
 mod store;
 
 pub use auth::{
@@ -17,4 +18,5 @@ pub use invites::{
     ResetRequest, INVITE_TTL, RESET_TTL,
 };
 pub use servers::{Member, Server, ServerError, ServerKind};
+pub use startup::{LaunchConfig, Runtime, RuntimeKind, Startup};
 pub use store::{load_or_create_key, normalize_email, AuditEntry, Store, StoreError, User, UserId};

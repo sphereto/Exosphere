@@ -17,7 +17,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod account_mail;
+mod console;
 mod mail;
+mod power;
+mod runtime;
+mod startup;
+
+pub use runtime::RuntimeConfig;
 
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State};
@@ -27,8 +33,10 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use exosphere_agent::{AgentLink, LocalAgent};
 use exosphere_auth::password::MAX_BYTES as MAX_PASSWORD_BYTES;
 use exosphere_auth::session::csrf_matches;
+use exosphere_core::agent::{AgentCommand, AgentPolicy, PortPolicy, ServerId};
 use exosphere_core::limits::{HostBudget, ServerLimits};
 use exosphere_core::perm::{Permission, PermissionSet};
 use exosphere_mail::{Mailer, SmtpMailer};
@@ -56,12 +64,19 @@ pub struct WebConfig {
     /// What the host PC has to share out. Servers are refused when they would
     /// not fit. `None` disables server creation.
     pub budget: Option<HostBudget>,
+    /// Where servers live and what runs them. `None` means this panel
+    /// manages accounts and permissions but cannot start servers.
+    pub runtime: Option<RuntimeConfig>,
 }
 
 pub struct Shared {
     auth: Mutex<Auth>,
     now: Box<dyn Fn() -> u64 + Send + Sync>,
     mailer: Arc<dyn Mailer>,
+    /// Creates server folders (and, later, accounts and firewall rules).
+    /// `None` when no runtime is configured.
+    agent: Option<Arc<dyn AgentLink>>,
+    registry: runtime::Registry,
     cfg: WebConfig,
 }
 
@@ -90,10 +105,28 @@ pub fn shared_with_mailer(
     mailer: Arc<dyn Mailer>,
     clock: impl Fn() -> u64 + Send + Sync + 'static,
 ) -> Arc<Shared> {
+    let agent = cfg.runtime.as_ref().map(|rt| {
+        // Only folder creation exists in the agent so far, and it needs no ports.
+        let policy = AgentPolicy::new(PortPolicy::default());
+        Arc::new(LocalAgent::new(policy, rt.data_root.clone())) as Arc<dyn AgentLink>
+    });
+    shared_with_agent(auth, cfg, mailer, agent, clock)
+}
+
+/// Like [`shared_with_mailer`] with a chosen agent (tests pass a recording one).
+pub fn shared_with_agent(
+    auth: Auth,
+    cfg: WebConfig,
+    mailer: Arc<dyn Mailer>,
+    agent: Option<Arc<dyn AgentLink>>,
+    clock: impl Fn() -> u64 + Send + Sync + 'static,
+) -> Arc<Shared> {
     Arc::new(Shared {
         auth: Mutex::new(auth),
         now: Box::new(clock),
         mailer,
+        agent,
+        registry: runtime::Registry::default(),
         cfg,
     })
 }
@@ -160,6 +193,14 @@ fn build(st: AppState) -> Router {
         .route("/api/servers", get(servers_list))
         .route("/api/servers/{id}", get(server_get))
         .route("/api/servers/{id}/rename", post(server_rename))
+        .route("/api/servers/{id}/status", get(power::status))
+        .route("/api/servers/{id}/power", post(power::power))
+        .route("/api/servers/{id}/console", get(console::console))
+        .route("/api/runtimes", get(startup::runtimes))
+        .route(
+            "/api/servers/{id}/startup",
+            get(startup::get).post(startup::set),
+        )
         .route(
             "/api/servers/{id}/members",
             get(members_list).post(member_set),
@@ -214,6 +255,14 @@ fn build(st: AppState) -> Router {
                 post(admin_reset_password),
             )
             .route("/api/admin/users/{id}/reset-2fa", post(admin_reset_2fa))
+            .route(
+                "/api/admin/runtimes",
+                get(startup::admin_list).post(startup::admin_add),
+            )
+            .route(
+                "/api/admin/runtimes/{name}/delete",
+                post(startup::admin_remove),
+            )
             .route("/api/admin/servers", post(admin_server_create))
             .route("/api/admin/servers/{id}/owner", post(admin_server_owner))
             .route("/api/admin/servers/{id}/limits", post(admin_server_limits))
@@ -1138,6 +1187,25 @@ async fn admin_server_create(
     })
     .await?
     .map_err(server_err)?;
+    // The record exists; now its folder. If that fails the server is not
+    // created: the record is removed again so nothing half-made is left.
+    if let Some(agent) = st.shared.agent.clone() {
+        let sid = ServerId::new(&s.id).map_err(|e| ApiError::internal(&e))?;
+        let made = tokio::task::spawn_blocking(move || {
+            agent.send(&AgentCommand::PrepareFolder { server_id: sid })
+        })
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+        if let Err(e) = made {
+            eprintln!("could not prepare the folder for server {}: {e}", s.id);
+            let id = s.id.clone();
+            let _ = with_auth(&st, move |a, now| a.store_mut().delete_server(me, &id, now)).await;
+            return Err(ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "the server's folder could not be created; the server was not created",
+            ));
+        }
+    }
     Ok(ok(
         StatusCode::CREATED,
         server_json(
@@ -1208,8 +1276,18 @@ async fn admin_server_delete(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let me = require_admin(&st, &headers, true).await?.user.id;
-    with_auth(&st, move |a, now| a.store_mut().delete_server(me, &id, now))
-        .await?
-        .map_err(server_err)?;
+    let sid = id.clone();
+    with_auth(&st, move |a, now| {
+        a.store_mut().delete_server(me, &sid, now)
+    })
+    .await?
+    .map_err(server_err)?;
+    // A deleted server must not keep running. Its folder is left in place:
+    // removing folders and accounts is a later agent command.
+    if let Some(p) = st.shared.registry.remove(&id) {
+        if p.is_running() {
+            p.kill().await;
+        }
+    }
     Ok(ok(StatusCode::OK, json!({ "status": "deleted" })))
 }

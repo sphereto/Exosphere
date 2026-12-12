@@ -36,3 +36,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   encrypted with a key in a separate file (`<db>.key`, `--key` to move it).
   Older plain values still work. The program refuses to start with a damaged
   key file rather than making a new one.
+- `exosphere-agent`: first piece of the elevated-agent protocol. `AgentLink`
+  trait, `LocalAgent` (validates every command, then implements only
+  `PrepareFolder`, without the Windows ACL step) and a `MemoryAgent` test
+  double. The other commands return `Unsupported`. Not verified on Windows.
+  See `docs/AGENT.md`.
+- Power and console in `exosphere-web` (step 4): `POST /api/servers/{id}/power`
+  (start, stop, restart, kill, each its own permission), `GET .../status`, and
+  a console WebSocket that checks `console.view` on connect and on a timer and
+  `console.send` on every command, follows restarts, and is closed when the
+  session or permission goes. Power actions and command use are audited (not
+  command text). Creating a server prepares its folder through the agent
+  (rolled back on failure); deleting a server kills its process. New flags:
+  `--data-dir`, `--java`, `--jar`. Interim: servers run under the panel's
+  account until the agent can start them.
+- Startup (step 3, first piece): the host admin registers runtimes (Java,
+  Node.js, Python, other) by name; each server stores a runtime and start
+  command (`startup.read` and `startup.write`, audited). The command is split
+  into words with no shell. Servers with settings start from them, others
+  keep the step-4 host defaults. A runtime in use cannot be removed.
+- `exosphere-players`: pure functions that read and edit Minecraft player lists
+  (Java whitelist, ops, bans, IP bans; Bedrock allowlist and permissions) with
+  Minecraft's file layout, validation, size limits and `offline_uuid`. File
+  formats are from memory, not checked against a real server. See
+  `docs/PLAYERS.md`.

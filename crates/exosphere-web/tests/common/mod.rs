@@ -12,11 +12,14 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::Router;
+use exosphere_agent::AgentLink;
 use exosphere_auth::totp::{self, Secret};
 use exosphere_core::limits::HostBudget;
 use exosphere_mail::MemoryMailer;
 use exosphere_store::{Auth, AuthConfig, Store};
-use exosphere_web::{admin_router, public_router, shared_with_mailer, Shared, WebConfig};
+use exosphere_web::{
+    admin_router, public_router, shared_with_agent, shared_with_mailer, Shared, WebConfig,
+};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -50,12 +53,28 @@ impl World {
         }
     }
 
+    /// Like `new`, but with a chosen agent in place of the real one.
+    pub fn with_agent(cfg: WebConfig, agent: Arc<dyn AgentLink>) -> World {
+        let clock = Arc::new(AtomicU64::new(T0));
+        let c = clock.clone();
+        let auth = Auth::new(Store::open_in_memory().unwrap(), AuthConfig::default());
+        let mailer = Arc::new(MemoryMailer::new());
+        World {
+            shared: shared_with_agent(auth, cfg, mailer.clone(), Some(agent), move || {
+                c.load(Ordering::SeqCst)
+            }),
+            clock,
+            mailer,
+        }
+    }
+
     pub fn default() -> World {
         World::new(WebConfig {
             public_hosts: vec![PUBLIC_HOST.into()],
             secure_cookies: true,
             trust_forwarded_for: false,
             budget: Some(BUDGET),
+            ..Default::default()
         })
     }
 
@@ -268,4 +287,50 @@ pub fn with_server(w: &World) -> Site {
     let r = new_server(&mut admin, "survival", Some("alice"));
     assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
     admin
+}
+
+/// A stand-in for `java`: prints "started", echoes every line as "got:<line>"
+/// and exits when it reads "stop". Unix only.
+#[cfg(unix)]
+pub fn fake_java(dir: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join("fakejava.sh");
+    std::fs::write(
+        &p,
+        "#!/bin/sh\necho started\nwhile read l; do\n  echo \"got:$l\"\n  [ \"$l\" = stop ] && exit 0\ndone\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+/// A world that can run servers: data under `dir/servers`, `fake_java`, and a
+/// fast console re-check. `secure` picks cookie flavour; `hosts` pins Host.
+#[cfg(unix)]
+pub fn runtime_world(dir: &std::path::Path, secure: bool, hosts: Vec<String>) -> World {
+    let mut rt = exosphere_web::RuntimeConfig::new(dir.join("servers"));
+    rt.java = Some(fake_java(dir));
+    rt.recheck = std::time::Duration::from_millis(100);
+    World::new(WebConfig {
+        public_hosts: hosts,
+        secure_cookies: secure,
+        budget: Some(BUDGET),
+        runtime: Some(rt),
+        ..Default::default()
+    })
+}
+
+/// Puts the jar the fake java is "run" with into the server's folder.
+#[cfg(unix)]
+pub fn add_jar(dir: &std::path::Path, server: &str) {
+    std::fs::write(dir.join("servers").join(server).join("server.jar"), b"jar").unwrap();
+}
+
+/// Owner adds (or replaces) a subuser's permissions.
+pub fn grant(owner: &mut Site, user: &str, keys: &[&str]) {
+    let r = owner.post_csrf(
+        "/api/servers/survival/members",
+        json!({"username": user, "permissions": keys, "confirm_high_impact": true}),
+    );
+    assert!(r.status.is_success(), "{:?} {:?}", r.status, r.body);
 }

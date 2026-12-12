@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The agent that runs in the elevated process itself.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use exosphere_core::agent::{AgentCommand, AgentPolicy, ServerId};
+
+use crate::{AgentError, AgentLink, AgentReply};
+
+/// Validates every command against the agent's policy, then carries out the
+/// ones that are implemented. The only paths it ever touches are
+/// `data_root/<server id>`, built from a validated [`ServerId`].
+pub struct LocalAgent {
+    policy: AgentPolicy,
+    data_root: PathBuf,
+}
+
+impl LocalAgent {
+    pub fn new(policy: AgentPolicy, data_root: PathBuf) -> Self {
+        Self { policy, data_root }
+    }
+
+    fn prepare_folder(&self, id: &ServerId) -> Result<AgentReply, AgentError> {
+        fs::create_dir_all(&self.data_root)
+            .map_err(|e| failed("cannot create the data folder", &e))?;
+        let root = fs::canonicalize(&self.data_root)
+            .map_err(|e| failed("cannot resolve the data folder", &e))?;
+        let target = root.join(id.as_str());
+
+        match fs::symlink_metadata(&target) {
+            Ok(meta) => check_real_dir(&target, &meta)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::create_dir(&target) {
+                Ok(()) => {}
+                // Someone made it between the check and now: accept only a real directory.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    let meta = fs::symlink_metadata(&target)
+                        .map_err(|e| failed("cannot inspect the server folder", &e))?;
+                    check_real_dir(&target, &meta)?;
+                }
+                Err(e) => return Err(failed("cannot create the server folder", &e)),
+            },
+            Err(e) => return Err(failed("cannot inspect the server folder", &e)),
+        }
+
+        // The folder must resolve to exactly data_root/<id>, nowhere else.
+        let resolved = fs::canonicalize(&target)
+            .map_err(|e| failed("cannot resolve the server folder", &e))?;
+        if resolved != target || resolved.parent() != Some(root.as_path()) {
+            return Err(AgentError::Failed(
+                "the server folder is not directly inside the data folder".into(),
+            ));
+        }
+
+        let acl_applied = apply_folder_acl(&resolved, id)?;
+        Ok(AgentReply::FolderReady {
+            path: resolved,
+            acl_applied,
+        })
+    }
+}
+
+impl AgentLink for LocalAgent {
+    fn send(&self, cmd: &AgentCommand) -> Result<AgentReply, AgentError> {
+        cmd.validate(&self.policy).map_err(AgentError::Refused)?;
+        match cmd {
+            AgentCommand::PrepareFolder { server_id } => self.prepare_folder(server_id),
+            AgentCommand::CreateServerAccount { .. } => Err(AgentError::Unsupported(
+                "CreateServerAccount is not implemented yet",
+            )),
+            AgentCommand::RemoveServerAccount { .. } => Err(AgentError::Unsupported(
+                "RemoveServerAccount is not implemented yet",
+            )),
+            AgentCommand::StartProcess { .. } => Err(AgentError::Unsupported(
+                "StartProcess is not implemented yet",
+            )),
+            AgentCommand::StopProcess { .. } => Err(AgentError::Unsupported(
+                "StopProcess is not implemented yet",
+            )),
+            AgentCommand::OpenFirewallPort { .. } => Err(AgentError::Unsupported(
+                "OpenFirewallPort is not implemented yet",
+            )),
+            AgentCommand::CloseFirewallPort { .. } => Err(AgentError::Unsupported(
+                "CloseFirewallPort is not implemented yet",
+            )),
+        }
+    }
+}
+
+fn failed(what: &str, e: &io::Error) -> AgentError {
+    AgentError::Failed(format!("{what}: {e}"))
+}
+
+/// Accepts only a real directory: not a file, symlink, junction or other
+/// reparse point.
+fn check_real_dir(path: &Path, meta: &fs::Metadata) -> Result<(), AgentError> {
+    let ft = meta.file_type();
+    if ft.is_symlink() || is_reparse_point(meta) {
+        return Err(AgentError::Failed(format!(
+            "{} is a link or junction, refusing to use it",
+            path.display()
+        )));
+    }
+    if !ft.is_dir() {
+        return Err(AgentError::Failed(format!(
+            "{} exists and is not a directory",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// True for any NTFS reparse point (junctions, mount points, symlinks, cloud
+/// placeholders). UNVERIFIED: this Windows branch has not been compiled or run.
+#[cfg(windows)]
+fn is_reparse_point(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_meta: &fs::Metadata) -> bool {
+    false
+}
+
+/// EXTENSION POINT: restrict the folder so only the server's account
+/// (`exo-<id>`) and the agent can use it. Returns whether that was done.
+///
+/// The Windows implementation (removing inherited access, then granting the
+/// server account and the agent) is still to do and has not been written or
+/// verified. Until then this returns `Ok(false)` and the folder keeps
+/// whatever access it inherits from the data folder.
+fn apply_folder_acl(_path: &Path, _id: &ServerId) -> Result<bool, AgentError> {
+    Ok(false)
+}

@@ -148,6 +148,19 @@ CREATE TABLE password_resets (
 );
 CREATE INDEX password_resets_user ON password_resets(user_id, created_at);
 ",
+    "
+CREATE TABLE runtimes (
+    name       TEXT PRIMARY KEY,
+    path       TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('java', 'node', 'python', 'other')),
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE server_startup (
+    server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+    runtime   TEXT REFERENCES runtimes(name) ON DELETE RESTRICT,
+    command   TEXT NOT NULL
+);
+",
 ];
 
 pub struct Store {

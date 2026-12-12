@@ -89,6 +89,80 @@ optionally `--reserved-mib`, default 4096, kept back for Windows) so it knows
 how much of the PC can be given to servers. Without them, creating servers
 returns `503`.
 
+## Running a server: power, status, console
+
+These need the program to be started with `--data-dir` (and `--java` for Java
+servers). Without `--data-dir` they answer `503`, but only to people who have
+the permission: everyone else gets `404`/`403` first, so the host's setup is
+not revealed.
+
+| Method and path | Needs | Result |
+| --- | --- | --- |
+| `POST /api/servers/{id}/power` `{action}` | `power.start`, `power.stop`, `power.restart` or `power.kill` for that action, + CSRF | `start`: `200 {state, pid}`. `stop`, `restart`, `kill`: `202`, finished in the background. `409` if already running (start) or not running (stop, kill), or if the server cannot start (the message says why: no Java registered, jar missing, no start command). `restart` of a stopped server starts it |
+| `GET /api/servers/{id}/status` | any access to the server | `{state: "running", pid}` or `{state: "stopped", code}` |
+| `GET /api/servers/{id}/console` (WebSocket) | `console.view` | see below |
+
+The console socket signs in with the session cookie. The `Origin` header, when
+present, must name the host that was connected to. Messages from the server
+are JSON: `line` (`seq`, `stream`, `text`), `state` (`running`, `code`), `ack`,
+`error`, `notice`. The client sends `{"type":"command","text":"..."}` and
+nothing else (power is the route above).
+
+- `console.send` is checked against the database for **every command**, at the
+  moment it is sent. A refused command is not written to the server.
+- Every 2 seconds (configurable in code) the session and `console.view` are
+  checked again; if either is gone the socket is closed with code 1008.
+- When the server restarts, the same socket receives the new run's history and
+  continues.
+- Power actions and the fact that a command was sent are written to the audit
+  log (user, action, server, IP). **The text of commands is not logged**,
+  because commands can carry passwords.
+
+Creating a server also creates its folder `<data-dir>/<id>` through the agent.
+If that fails, the server is not created. Deleting a server kills its process
+but leaves its folder in place.
+
+**Interim limits (step 4).** Server processes are started by the panel itself
+and run under the panel's own Windows account; each server does not yet have
+its own account, ACLs or NTFS quota, and servers stop when the panel stops.
+Memory and CPU limits come from the Job Object and have not been run on
+Windows. Until the agent starts servers, give `console.send`, `files.write`
+and `startup.write` only to people you would let run a program on the PC.
+Without per-server settings (below), a Java server runs the host's `--java`
+with `--jar` (default `server.jar`) from its folder, and Bedrock runs
+`bedrock_server.exe` from its folder. A `custom` server cannot start until its
+start command is set.
+
+## Startup: runtimes and start commands
+
+The host admin registers **runtimes** (Java 17, Java 21, Node.js, Python...) as
+names for programs on the PC. Users choose a name, never a path.
+
+| Method and path | Needs | Result |
+| --- | --- | --- |
+| `GET /api/admin/runtimes` | admin door | every runtime with its path |
+| `POST /api/admin/runtimes` `{name, path, kind}` | admin door + CSRF | `kind` is `java`, `node`, `python` or `other`. The path must be absolute and name an existing file. Names are `a-z 0-9 - .`, up to 32 |
+| `POST /api/admin/runtimes/{name}/delete` | admin door + CSRF | refused while a server uses it |
+| `GET /api/runtimes` | session | names and kinds only, no paths |
+| `GET /api/servers/{id}/startup` | `startup.read` | `{kind, editable, runtime, command, default_command, runtimes}`; `default_command` is shown for Java; `editable` is false for Bedrock |
+| `POST /api/servers/{id}/startup` `{runtime, command}` | `startup.write` + CSRF | saved and audited |
+
+Rules: a Java server needs a Java runtime and a command; a custom server
+(a bot, say) needs any runtime and a command; a Bedrock server runs a fixed
+program and cannot be set. The command is what follows the runtime on the
+command line (for Java, for example `-Xmx4G -jar paper.jar nogui`). There is
+**no shell**: it is split into words (double quotes group words) and handed to
+the program as they are, so `;`, `$HOME`, pipes and backticks are plain text.
+At most 1000 characters and 64 words, no control characters. A server with
+settings starts from them in place of the host defaults. If the registered
+program is gone, the start fails with a message that does not reveal the
+path.
+
+`startup.write` can still change what the server runs (for example JVM
+flags), which is why it is one of the four permissions that need a
+confirmation when granted. Environment variables (and encrypted bot tokens)
+come with the Discord bot step.
+
 ## Email: invitations, forgotten passwords, settings
 
 Sending needs the host administrator to save SMTP settings and the panel's

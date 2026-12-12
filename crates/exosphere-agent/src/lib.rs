@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The web service's link to the elevated agent.
+//!
+//! Callers hold an [`AgentLink`] and send it fixed [`AgentCommand`]s. The only
+//! implementation that does real work is [`LocalAgent`], which runs in the
+//! agent's own process and applies the agent's [`AgentPolicy`] to every
+//! command before doing anything. [`MemoryAgent`] is a test double.
+//!
+//! Only `PrepareFolder` is implemented so far, and without the Windows ACL
+//! step (see `docs/AGENT.md`). Everything else returns
+//! [`AgentError::Unsupported`] once validation has passed.
+
+mod local;
+mod memory;
+
+pub use local::LocalAgent;
+pub use memory::MemoryAgent;
+
+use std::path::PathBuf;
+
+use exosphere_core::agent::{AgentCommand, ProtocolError};
+use thiserror::Error;
+
+/// What the agent did for a command that succeeded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentReply {
+    Done,
+    /// The server's folder exists. `acl_applied` says whether access was
+    /// restricted to the server's account and the agent; it is `false` until
+    /// the Windows implementation exists.
+    FolderReady {
+        path: PathBuf,
+        acl_applied: bool,
+    },
+}
+
+#[derive(Debug, Error)]
+pub enum AgentError {
+    /// The command failed the agent's own validation. Nothing was done.
+    #[error("refused: {0}")]
+    Refused(ProtocolError),
+    /// The command is valid but this agent does not implement it yet.
+    #[error("{0}")]
+    Unsupported(&'static str),
+    /// The command was accepted but carrying it out failed.
+    #[error("failed: {0}")]
+    Failed(String),
+}
+
+/// A way to send commands to the agent. `send` blocks until the agent replies.
+pub trait AgentLink: Send + Sync {
+    fn send(&self, cmd: &AgentCommand) -> Result<AgentReply, AgentError>;
+}

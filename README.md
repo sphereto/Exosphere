@@ -19,6 +19,7 @@ This repository holds the **step 1 proof of concept**, not the panel yet.
 | `exosphere-auth` | Password hashing (Argon2id), TOTP 2FA, recovery codes, session tokens and expiry, login throttling. Pure logic, no database |
 | `exosphere-store` | SQLite storage: sign-in flow (password, 2FA, sessions), admin actions, servers, owners, subuser permissions, audit log |
 | `exosphere-web` | The HTTP API and the `exosphere-panel` program: public door for users, loopback-only admin door for the host PC (see `docs/API.md`) |
+| `exosphere-agent` | The elevated-agent protocol: `AgentLink`, a `LocalAgent` that creates server folders, and a recording test double. Everything else returns Unsupported for now (`docs/AGENT.md`) |
 | `exosphere-poc` | Runs one server and streams its console over a WebSocket, checking permissions on every message |
 
 ## Getting started (install and usage)
@@ -68,8 +69,10 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
   detection and everything in `docs/POC-RUNBOOK.md` have not been run on a real
   Windows machine yet.
 - **Not built yet:** the elevated agent that creates per-server Windows
-  accounts, NTFS quotas, firewall rules, domain/ACME and built-in TLS, wiring the permission checks to the real
-  console, files and power routes, the real UI.
+  accounts (agent `StartProcess` and the other commands), NTFS quotas, firewall rules,
+  domain/ACME and built-in TLS, the files, backups, schedules and other server
+  routes, the production UI. Power and console routes exist (step 4) but run
+  servers under the panel's own account for now: see `docs/API.md`.
 
 ## Contributing
 

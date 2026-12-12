@@ -40,6 +40,63 @@ pub enum LaunchError {
     EmptyCommand,
     #[error("start command has an unterminated quote")]
     UnterminatedQuote,
+    #[error("start command is too long (at most {MAX_ARGUMENTS_LEN} characters)")]
+    ArgumentsTooLong,
+    #[error("start command has too many parts (at most {MAX_ARGUMENT_WORDS})")]
+    TooManyArguments,
+    #[error("start command contains a control character")]
+    ControlCharacter,
+}
+
+/// Longest start command, in characters.
+pub const MAX_ARGUMENTS_LEN: usize = 1000;
+/// Most words a start command may have.
+pub const MAX_ARGUMENT_WORDS: usize = 64;
+
+/// Checks and splits the arguments that follow a registered runtime, as the
+/// Startup screen stores them. No shell is involved: the words are passed to
+/// the program as they are, so quotes group words and nothing else expands.
+pub fn parse_arguments(arguments: &str) -> Result<Vec<String>, LaunchError> {
+    if arguments.chars().count() > MAX_ARGUMENTS_LEN {
+        return Err(LaunchError::ArgumentsTooLong);
+    }
+    if arguments.chars().any(char::is_control) {
+        return Err(LaunchError::ControlCharacter);
+    }
+    let words = split_command(arguments)?;
+    if words.len() > MAX_ARGUMENT_WORDS {
+        return Err(LaunchError::TooManyArguments);
+    }
+    Ok(words)
+}
+
+/// The arguments a Java server starts with until someone sets its own.
+pub fn java_default_arguments(jar: &str, limits: &ServerLimits) -> String {
+    let heap = java_heap_mib(limits.memory_mib);
+    format!("-Xms{}M -Xmx{heap}M -jar {jar} nogui", heap.min(128))
+}
+
+/// Runs `program` (a runtime the host admin registered) with the start
+/// command's words. The arguments must not be empty.
+pub fn runtime_spec(
+    program: &Path,
+    arguments: &str,
+    cwd: &Path,
+    stop: StopMethod,
+    stop_timeout: Duration,
+) -> Result<LaunchSpec, LaunchError> {
+    let args = parse_arguments(arguments)?;
+    if args.is_empty() {
+        return Err(LaunchError::EmptyCommand);
+    }
+    Ok(LaunchSpec {
+        program: program.to_path_buf(),
+        args,
+        cwd: cwd.to_path_buf(),
+        env: vec![],
+        stop,
+        stop_timeout,
+    })
 }
 
 /// Smallest heap given to a Java server.
@@ -199,6 +256,67 @@ mod tests {
         );
         assert_eq!(spec.stop, StopMethod::StdinCommand("stop".into()));
         assert_eq!(spec.cwd, Path::new("srv"));
+    }
+
+    #[test]
+    fn default_java_arguments_match_the_java_spec() {
+        let l = limits(6144);
+        let spec = java_spec(Path::new("java"), Path::new("srv"), "server.jar", &l).unwrap();
+        assert_eq!(
+            java_default_arguments("server.jar", &l),
+            spec.args.join(" ")
+        );
+    }
+
+    #[test]
+    fn start_command_arguments_are_checked_and_split_without_a_shell() {
+        assert_eq!(
+            parse_arguments(r#"-jar "my server.jar" nogui"#).unwrap(),
+            ["-jar", "my server.jar", "nogui"]
+        );
+        // Nothing expands: these reach the program as plain text.
+        assert_eq!(
+            parse_arguments("a; rm -rf / $HOME `x` | y").unwrap().len(),
+            8
+        );
+        assert_eq!(parse_arguments("a\nb"), Err(LaunchError::ControlCharacter));
+        assert_eq!(parse_arguments("a\0b"), Err(LaunchError::ControlCharacter));
+        assert_eq!(
+            parse_arguments(&"x".repeat(MAX_ARGUMENTS_LEN + 1)),
+            Err(LaunchError::ArgumentsTooLong)
+        );
+        assert_eq!(
+            parse_arguments(&"x ".repeat(MAX_ARGUMENT_WORDS + 1)),
+            Err(LaunchError::TooManyArguments)
+        );
+        assert_eq!(
+            parse_arguments("\"open"),
+            Err(LaunchError::UnterminatedQuote)
+        );
+    }
+
+    #[test]
+    fn runtime_spec_needs_arguments_and_keeps_the_program() {
+        let spec = runtime_spec(
+            Path::new("C:/rt/node.exe"),
+            "bot.js --prod",
+            Path::new("srv"),
+            StopMethod::Terminate,
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert_eq!(spec.program, Path::new("C:/rt/node.exe"));
+        assert_eq!(spec.args, ["bot.js", "--prod"]);
+        assert_eq!(
+            runtime_spec(
+                Path::new("node"),
+                "  ",
+                Path::new("srv"),
+                StopMethod::Terminate,
+                Duration::from_secs(1)
+            ),
+            Err(LaunchError::EmptyCommand)
+        );
     }
 
     #[test]

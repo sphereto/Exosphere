@@ -119,7 +119,7 @@ pub fn normalize_public_url(raw: &str) -> Option<String> {
     if !host_ok {
         return None;
     }
-    if !https && !(host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1") {
+    if !(https || host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1") {
         return None;
     }
     Some(format!(

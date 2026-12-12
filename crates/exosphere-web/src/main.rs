@@ -5,8 +5,11 @@
 //! exosphere-panel --db C:\exo\panel.db [--key C:\exo\panel.key] \
 //!     [--public 127.0.0.1:8080] [--admin 127.0.0.1:8745] \
 //!     [--host panel.example.com]... [--secure-cookies] [--trust-forwarded-for] \
-//!     [--memory-mib N --cpu-cores N --disk-gib N [--reserved-mib N]]
+//!     [--memory-mib N --cpu-cores N --disk-gib N [--reserved-mib N]] \
+//!     [--data-dir C:\exo\servers [--java C:\java21\bin\java.exe] [--jar server.jar]]
 //!
+//! `--data-dir` turns on running servers: each gets a folder there. INTERIM:
+//! servers then run under the panel's own account (see docs/AGENT.md).
 //! The last line tells the panel how much of this PC it may hand out to
 //! servers (`--reserved-mib` is kept back for Windows, default 4096). Without
 //! it, servers cannot be created.
@@ -20,7 +23,7 @@ use std::process::ExitCode;
 
 use exosphere_core::limits::HostBudget;
 use exosphere_store::{load_or_create_key, Auth, AuthConfig, Store};
-use exosphere_web::{admin_router, public_router, shared, WebConfig};
+use exosphere_web::{admin_router, public_router, shared, RuntimeConfig, WebConfig};
 
 struct Args {
     db: PathBuf,
@@ -37,6 +40,7 @@ fn parse_args() -> Result<Args, String> {
     let mut admin: SocketAddr = "127.0.0.1:8745".parse().unwrap();
     let mut cfg = WebConfig::default();
     let (mut mem, mut cpu, mut disk, mut reserved) = (None, None, None, 4096u64);
+    let (mut data_dir, mut java, mut jar) = (None::<PathBuf>, None::<PathBuf>, None::<String>);
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -52,8 +56,25 @@ fn parse_args() -> Result<Args, String> {
             "--cpu-cores" => cpu = Some(value()?.parse::<u32>().map_err(|_| "bad --cpu-cores")?),
             "--disk-gib" => disk = Some(value()?.parse::<u64>().map_err(|_| "bad --disk-gib")?),
             "--reserved-mib" => reserved = value()?.parse().map_err(|_| "bad --reserved-mib")?,
+            "--data-dir" => data_dir = Some(PathBuf::from(value()?)),
+            "--java" => java = Some(PathBuf::from(value()?)),
+            "--jar" => jar = Some(value()?),
             other => return Err(format!("unknown option {other}")),
         }
+    }
+    match data_dir {
+        Some(dir) => {
+            let mut rt = RuntimeConfig::new(dir);
+            rt.java = java;
+            if let Some(j) = jar {
+                rt.jar = j;
+            }
+            cfg.runtime = Some(rt);
+        }
+        None if java.is_some() || jar.is_some() => {
+            return Err("--java and --jar need --data-dir".into())
+        }
+        None => {}
     }
     cfg.budget = match (mem, cpu, disk) {
         (Some(m), Some(c), Some(d)) => Some(HostBudget {
@@ -132,6 +153,11 @@ async fn run() -> Result<(), String> {
     }
     if args.cfg.budget.is_none() {
         eprintln!("note: servers cannot be created until --memory-mib, --cpu-cores and --disk-gib are given");
+    }
+    if args.cfg.runtime.is_some() {
+        eprintln!("warning: servers run under THIS account, not their own, until the elevated agent can start them. Give console, files and startup permissions only to people you would let run a program on this PC. Servers also stop when the panel stops.");
+    } else {
+        eprintln!("note: servers cannot be started until --data-dir is given");
     }
     if admins == 0 {
         eprintln!("no administrator yet: POST /api/setup on the admin door to create one");

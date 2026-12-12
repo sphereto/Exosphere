@@ -424,6 +424,7 @@ async fn forwarded_for_is_used_only_when_a_proxy_is_trusted() {
         secure_cookies: true,
         trust_forwarded_for: true,
         budget: Some(BUDGET),
+        ..Default::default()
     });
     let mut p = w.public();
     // Two real clients behind the same proxy are throttled separately.

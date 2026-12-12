@@ -1,0 +1,13 @@
+[package]
+name = "exosphere-players"
+description = "Pure functions that read and edit Minecraft player-list files (whitelist, ops, bans, allowlist, permissions)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+md5 = "0.7"
+serde = "1"
+serde_json = "1"
+thiserror = "2"

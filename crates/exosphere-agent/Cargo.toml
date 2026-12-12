@@ -1,0 +1,15 @@
+[package]
+name = "exosphere-agent"
+description = "Exosphere Panel: the elevated-agent protocol link; validates fixed commands and carries out the ones implemented so far"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+exosphere-core = { path = "../exosphere-core" }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
