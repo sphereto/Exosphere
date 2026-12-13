@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Inbound firewall rules for server ports.
+//!
+//! The agent opens one rule per (server, port, protocol) and nothing else. The
+//! rule's name is built from a validated server id, a port and a protocol (see
+//! `ServerId::firewall_rule`), and the backend refuses any other name, so no
+//! command can touch a rule that Exosphere did not make.
+//!
+//! The Windows backend runs `netsh advfirewall`. **It has never been compiled
+//! or run on Windows** (UNVERIFIED). The argument lists it uses are built by
+//! plain functions below, which are tested on every platform.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use exosphere_core::agent::Proto;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum FirewallError {
+    /// This platform has no firewall backend.
+    Unsupported,
+    Failed(String),
+}
+
+/// What the agent needs from the host's firewall.
+pub trait Firewall: Send + Sync {
+    /// Makes sure exactly one inbound "allow" rule with this name exists for
+    /// `port` and `proto`. Repeating the call is safe.
+    fn open(&self, rule: &str, port: u16, proto: Proto) -> Result<(), FirewallError>;
+    /// Removes the rule. A rule that is already gone is not an error.
+    fn close(&self, rule: &str) -> Result<(), FirewallError>;
+}
+
+/// True only for names `ServerId::firewall_rule` can produce:
+/// `exosphere-<id>-<port>-<tcp|udp>`.
+pub fn is_exosphere_rule(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("exosphere-") else {
+        return false;
+    };
+    let ok_chars = rest
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    let (head, proto) = match rest.rsplit_once('-') {
+        Some(x) => x,
+        None => return false,
+    };
+    let (id_part, port) = match head.rsplit_once('-') {
+        Some(x) => x,
+        None => return false,
+    };
+    ok_chars
+        && name.len() <= 64
+        && matches!(proto, "tcp" | "udp")
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && !id_part.is_empty()
+}
+
+/// Arguments for `netsh` (no shell is involved; each item is one argument).
+pub fn netsh_show(rule: &str) -> Vec<String> {
+    args(&[
+        "advfirewall",
+        "firewall",
+        "show",
+        "rule",
+        &format!("name={rule}"),
+    ])
+}
+
+pub fn netsh_delete(rule: &str) -> Vec<String> {
+    args(&[
+        "advfirewall",
+        "firewall",
+        "delete",
+        "rule",
+        &format!("name={rule}"),
+    ])
+}
+
+pub fn netsh_add(rule: &str, port: u16, proto: Proto) -> Vec<String> {
+    let proto = match proto {
+        Proto::Tcp => "TCP",
+        Proto::Udp => "UDP",
+    };
+    args(&[
+        "advfirewall",
+        "firewall",
+        "add",
+        "rule",
+        &format!("name={rule}"),
+        "dir=in",
+        "action=allow",
+        "enable=yes",
+        "profile=any",
+        &format!("protocol={proto}"),
+        &format!("localport={port}"),
+    ])
+}
+
+fn args(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+/// For platforms without a backend: every call says so.
+pub struct UnsupportedFirewall;
+
+impl Firewall for UnsupportedFirewall {
+    fn open(&self, _: &str, _: u16, _: Proto) -> Result<(), FirewallError> {
+        Err(FirewallError::Unsupported)
+    }
+    fn close(&self, _: &str) -> Result<(), FirewallError> {
+        Err(FirewallError::Unsupported)
+    }
+}
+
+/// The backend `LocalAgent::new` uses on this platform.
+pub fn platform_firewall() -> Arc<dyn Firewall> {
+    #[cfg(windows)]
+    {
+        Arc::new(NetshFirewall)
+    }
+    #[cfg(not(windows))]
+    {
+        Arc::new(UnsupportedFirewall)
+    }
+}
+
+/// Windows Firewall through `netsh advfirewall`. UNVERIFIED: never compiled or
+/// run on Windows. The program is `%SystemRoot%\System32\netsh.exe` by full
+/// path, not looked up on `PATH`, because the agent runs elevated.
+#[cfg(windows)]
+pub struct NetshFirewall;
+
+#[cfg(windows)]
+impl NetshFirewall {
+    fn run(args: &[String]) -> Result<bool, FirewallError> {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let exe = std::path::Path::new(&root)
+            .join("System32")
+            .join("netsh.exe");
+        std::process::Command::new(exe)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map(|o| o.status.success())
+            .map_err(|e| FirewallError::Failed(format!("cannot run netsh: {e}")))
+    }
+
+    // `show rule` exits 0 when a rule matches and non-zero when none does. The
+    // exit code is used, never the text, because the text is translated.
+    fn exists(rule: &str) -> Result<bool, FirewallError> {
+        Self::run(&netsh_show(rule))
+    }
+}
+
+#[cfg(windows)]
+impl Firewall for NetshFirewall {
+    fn open(&self, rule: &str, port: u16, proto: Proto) -> Result<(), FirewallError> {
+        if !is_exosphere_rule(rule) {
+            return Err(FirewallError::Failed("not an Exosphere rule name".into()));
+        }
+        // Drop any earlier copy first so repeating never stacks duplicates.
+        if Self::exists(rule)? && !Self::run(&netsh_delete(rule))? {
+            return Err(FirewallError::Failed("could not replace the rule".into()));
+        }
+        if Self::run(&netsh_add(rule, port, proto))? {
+            Ok(())
+        } else {
+            Err(FirewallError::Failed("netsh could not add the rule".into()))
+        }
+    }
+
+    fn close(&self, rule: &str) -> Result<(), FirewallError> {
+        if !is_exosphere_rule(rule) {
+            return Err(FirewallError::Failed("not an Exosphere rule name".into()));
+        }
+        if !Self::exists(rule)? {
+            return Ok(());
+        }
+        if Self::run(&netsh_delete(rule))? {
+            Ok(())
+        } else {
+            Err(FirewallError::Failed(
+                "netsh could not delete the rule".into(),
+            ))
+        }
+    }
+}
+
+/// A firewall that keeps its rules in memory. For tests.
+#[derive(Default)]
+pub struct MemoryFirewall {
+    rules: Mutex<BTreeMap<String, (u16, Proto)>>,
+}
+
+impl MemoryFirewall {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The rules that are open now: name, port, protocol.
+    pub fn rules(&self) -> Vec<(String, u16, Proto)> {
+        self.lock()
+            .iter()
+            .map(|(n, (p, pr))| (n.clone(), *p, *pr))
+            .collect()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, (u16, Proto)>> {
+        self.rules.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Firewall for MemoryFirewall {
+    fn open(&self, rule: &str, port: u16, proto: Proto) -> Result<(), FirewallError> {
+        if !is_exosphere_rule(rule) {
+            return Err(FirewallError::Failed("not an Exosphere rule name".into()));
+        }
+        self.lock().insert(rule.to_string(), (port, proto));
+        Ok(())
+    }
+
+    fn close(&self, rule: &str) -> Result<(), FirewallError> {
+        if !is_exosphere_rule(rule) {
+            return Err(FirewallError::Failed("not an Exosphere rule name".into()));
+        }
+        self.lock().remove(rule);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use exosphere_core::agent::ServerId;
+
+    #[test]
+    fn only_names_the_panel_makes_count_as_ours() {
+        let made = ServerId::new("smp")
+            .unwrap()
+            .firewall_rule(25565, Proto::Tcp);
+        assert!(is_exosphere_rule(&made));
+        assert!(is_exosphere_rule(
+            &ServerId::new("0123456789abcdef")
+                .unwrap()
+                .firewall_rule(65535, Proto::Udp)
+        ));
+        for bad in [
+            "",
+            "exosphere-",
+            "exosphere-smp",
+            "exosphere-smp-25565",
+            "exosphere--25565-tcp",
+            "exosphere-smp-x-tcp",
+            "exosphere-smp-25565-icmp",
+            "Exosphere-smp-25565-tcp",
+            "other-smp-25565-tcp",
+            "exosphere-smp-25565-tcp ",
+            "exosphere-smp 25565-tcp",
+            "exosphere-smp-25565-tcp\"",
+            "exosphere-smp-25565-tcp,remoteip=any",
+            "All",
+            "exosphere-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1-tcp",
+        ] {
+            assert!(!is_exosphere_rule(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn netsh_arguments_are_exact() {
+        assert_eq!(
+            netsh_add("exosphere-smp-25565-tcp", 25565, Proto::Tcp),
+            [
+                "advfirewall",
+                "firewall",
+                "add",
+                "rule",
+                "name=exosphere-smp-25565-tcp",
+                "dir=in",
+                "action=allow",
+                "enable=yes",
+                "profile=any",
+                "protocol=TCP",
+                "localport=25565"
+            ]
+        );
+        assert!(netsh_add("exosphere-b-19132-udp", 19132, Proto::Udp)
+            .contains(&"protocol=UDP".to_string()));
+        assert_eq!(
+            netsh_delete("exosphere-smp-25565-tcp"),
+            [
+                "advfirewall",
+                "firewall",
+                "delete",
+                "rule",
+                "name=exosphere-smp-25565-tcp"
+            ]
+        );
+        assert_eq!(
+            netsh_show("exosphere-smp-25565-tcp")[2],
+            "show",
+            "the existence check never changes anything"
+        );
+    }
+
+    #[test]
+    fn the_memory_firewall_refuses_foreign_names_and_repeats_safely() {
+        let f = MemoryFirewall::new();
+        assert!(f.open("Remote Desktop", 3389, Proto::Tcp).is_err());
+        assert!(f.close("Remote Desktop").is_err());
+        f.open("exosphere-smp-25565-tcp", 25565, Proto::Tcp)
+            .unwrap();
+        f.open("exosphere-smp-25565-tcp", 25565, Proto::Tcp)
+            .unwrap();
+        assert_eq!(f.rules().len(), 1);
+        f.close("exosphere-smp-25565-tcp").unwrap();
+        f.close("exosphere-smp-25565-tcp").unwrap();
+        assert!(f.rules().is_empty());
+    }
+}

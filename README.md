@@ -71,10 +71,12 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
   detection and everything in `docs/POC-RUNBOOK.md` have not been run on a real
   Windows machine yet.
 - **Not built yet:** the elevated agent that creates per-server Windows
-  accounts (agent `StartProcess` and the other commands), NTFS quotas, firewall rules,
-  domain/ACME and built-in TLS, the files, backups, schedules and other server
-  routes, the production UI. Power and console routes exist (step 4) but run
-  servers under the panel's own account for now: see `docs/API.md`.
+  accounts (agent `StartProcess` and the other commands), NTFS quotas,
+  domain/ACME and built-in TLS, the backups, schedules, metrics and other
+  server routes, the production UI. Power, console, Startup, Files, Players,
+  Settings and Network routes exist but run servers under the panel's own
+  account for now: see `docs/API.md`. Firewall rules for allocated ports are
+  written but unverified on Windows.
 
 ## Contributing
 

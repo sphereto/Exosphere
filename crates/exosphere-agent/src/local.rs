@@ -4,9 +4,11 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use exosphere_core::agent::{AgentCommand, AgentPolicy, ServerId};
 
+use crate::firewall::{platform_firewall, Firewall, FirewallError};
 use crate::{AgentError, AgentLink, AgentReply};
 
 /// Validates every command against the agent's policy, then carries out the
@@ -15,11 +17,27 @@ use crate::{AgentError, AgentLink, AgentReply};
 pub struct LocalAgent {
     policy: AgentPolicy,
     data_root: PathBuf,
+    firewall: Arc<dyn Firewall>,
 }
 
 impl LocalAgent {
+    /// Uses this platform's firewall backend: Windows Firewall on Windows
+    /// (unverified), and none elsewhere, where the firewall commands return
+    /// `Unsupported`.
     pub fn new(policy: AgentPolicy, data_root: PathBuf) -> Self {
-        Self { policy, data_root }
+        Self::with_firewall(policy, data_root, platform_firewall())
+    }
+
+    pub fn with_firewall(
+        policy: AgentPolicy,
+        data_root: PathBuf,
+        firewall: Arc<dyn Firewall>,
+    ) -> Self {
+        Self {
+            policy,
+            data_root,
+            firewall,
+        }
     }
 
     fn prepare_folder(&self, id: &ServerId) -> Result<AgentReply, AgentError> {
@@ -78,13 +96,34 @@ impl AgentLink for LocalAgent {
             AgentCommand::StopProcess { .. } => Err(AgentError::Unsupported(
                 "StopProcess is not implemented yet",
             )),
-            AgentCommand::OpenFirewallPort { .. } => Err(AgentError::Unsupported(
-                "OpenFirewallPort is not implemented yet",
-            )),
-            AgentCommand::CloseFirewallPort { .. } => Err(AgentError::Unsupported(
-                "CloseFirewallPort is not implemented yet",
-            )),
+            AgentCommand::OpenFirewallPort {
+                server_id,
+                port,
+                proto,
+            } => self
+                .firewall
+                .open(&server_id.firewall_rule(*port, *proto), *port, *proto)
+                .map(|()| AgentReply::Done)
+                .map_err(firewall_error),
+            AgentCommand::CloseFirewallPort {
+                server_id,
+                port,
+                proto,
+            } => self
+                .firewall
+                .close(&server_id.firewall_rule(*port, *proto))
+                .map(|()| AgentReply::Done)
+                .map_err(firewall_error),
         }
+    }
+}
+
+fn firewall_error(e: FirewallError) -> AgentError {
+    match e {
+        FirewallError::Unsupported => {
+            AgentError::Unsupported("this platform has no firewall backend")
+        }
+        FirewallError::Failed(why) => AgentError::Failed(why),
     }
 }
 

@@ -6,13 +6,20 @@
 //! agent's own process and applies the agent's [`AgentPolicy`] to every
 //! command before doing anything. [`MemoryAgent`] is a test double.
 //!
-//! Only `PrepareFolder` is implemented so far, and without the Windows ACL
-//! step (see `docs/AGENT.md`). Everything else returns
+//! `PrepareFolder` (without the Windows ACL step) and the two firewall
+//! commands are implemented so far (see `docs/AGENT.md`). Everything else returns
 //! [`AgentError::Unsupported`] once validation has passed.
 
+mod firewall;
 mod local;
 mod memory;
 
+#[cfg(windows)]
+pub use firewall::NetshFirewall;
+pub use firewall::{
+    is_exosphere_rule, netsh_add, netsh_delete, netsh_show, platform_firewall, Firewall,
+    FirewallError, MemoryFirewall, UnsupportedFirewall,
+};
 pub use local::LocalAgent;
 pub use memory::MemoryAgent;
 

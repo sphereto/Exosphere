@@ -27,25 +27,50 @@ if the target is a file, a symlink, a junction or other reparse point, or does
 not resolve to a folder directly inside the data root. The reply is
 `FolderReady { path, acl_applied }`, and `acl_applied` is always `false`.
 
+`OpenFirewallPort` and `CloseFirewallPort` go to a `Firewall` backend
+(`crates/exosphere-agent/src/firewall.rs`). One rule per server, port and
+protocol, named `exosphere-<id>-<port>-<tcp|udp>`; the backend refuses any
+other name, so it can never touch a rule the panel did not make. Opening is
+safe to repeat, and closing a rule that is already gone is not an error. A
+port outside the policy is `Refused` before the backend is reached.
+
+- **Windows:** `NetshFirewall` runs `%SystemRoot%\System32\netsh.exe
+  advfirewall firewall` (full path, no shell, no `PATH` lookup). It checks
+  whether a rule exists by the exit code of `show rule`, never by its
+  translated text. **UNVERIFIED: never compiled or run on Windows.** The exact
+  argument lists are built by plain functions and tested on every platform.
+- **Elsewhere:** `UnsupportedFirewall`; both commands return
+  `AgentError::Unsupported`.
+- `LocalAgent::with_firewall` takes a backend (tests use `MemoryFirewall`);
+  `LocalAgent::new` picks the platform one. The firewall tests never use the
+  real backend, so Windows CI does not change the CI machine's firewall.
+
 ## What returns Unsupported
 
 After validation passes, these return `AgentError::Unsupported("<name> is not
 implemented yet")`: `CreateServerAccount`, `RemoveServerAccount`,
-`StartProcess`, `StopProcess`, `OpenFirewallPort`, `CloseFirewallPort`.
-A firewall command for a port outside the policy returns `Refused` instead.
+`StartProcess`, `StopProcess`.
 
 ## Used by the panel
 
 `exosphere-web` holds an `AgentLink` (a `LocalAgent` over `--data-dir`) and
 sends `PrepareFolder` when the host admin creates a server; if it fails the
-server record is rolled back. Starting a server does **not** go through the
+server record is rolled back. It sends the firewall commands when the host
+admin adds or removes a port on the Network screen, and closes a server's rules
+before deleting it (`docs/API.md`, "Network: ports"). Starting a server does **not** go through the
 agent yet: the panel starts the process itself (see "Interim limits" in
 `docs/API.md`), so a user who can run code in a server runs it as the panel's
 account until `StartProcess` is implemented.
 
 ## Unverified on Windows
 
-Nothing here has been compiled or run on Windows.
+Nothing here has been compiled or run on Windows by the author. (The maintainer
+reports the workspace compiles and CI passes on `windows-latest`; that does not
+cover the firewall backend running against a real firewall.)
+
+- The `netsh` firewall backend: whether the rule is made as intended, whether
+  `show rule` exit codes behave as assumed on every Windows language, and
+  whether the process has the rights to change the firewall.
 
 - The folder access restriction (ACL) is not written. The private function
   `apply_folder_acl` in `crates/exosphere-agent/src/local.rs` is the place for

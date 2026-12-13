@@ -10,7 +10,7 @@
 //! `startup.write`) runs it as the panel's account, and servers stop when the
 //! panel stops. See docs/AGENT.md and docs/API.md.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -57,6 +57,8 @@ pub(crate) enum RunError {
     /// The server is not startable as configured; the text says why.
     NotStartable(String),
     AlreadyRunning,
+    /// The server's files are being reinstalled; it cannot start meanwhile.
+    Reinstalling,
     Spawn(std::io::Error),
 }
 
@@ -134,44 +136,71 @@ pub(crate) fn launch_spec(
 }
 
 /// The newest process of each server. A finished process stays listed so its
-/// console can still be read; starting again replaces it.
+/// console can still be read; starting again replaces it. A server being
+/// reinstalled is marked here too, under the same lock, so a start can never
+/// slip in between "stop it" and "prepare its folder".
 #[derive(Default)]
 pub(crate) struct Registry {
-    map: Mutex<HashMap<String, Arc<ManagedProcess>>>,
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    map: HashMap<String, Arc<ManagedProcess>>,
+    reinstalling: HashSet<String>,
 }
 
 impl Registry {
     pub fn get(&self, server: &str) -> Option<Arc<ManagedProcess>> {
-        self.lock().get(server).cloned()
+        self.lock().map.get(server).cloned()
     }
 
     pub fn remove(&self, server: &str) -> Option<Arc<ManagedProcess>> {
-        self.lock().remove(server)
+        self.lock().map.remove(server)
     }
 
-    /// Starts the server unless it is already running. The lock is held
-    /// across the check and the spawn, so two requests cannot both start it.
-    /// Must be called inside the Tokio runtime.
+    /// Starts the server unless it is already running or being reinstalled.
+    /// The lock is held across the checks and the spawn, so two requests
+    /// cannot both start it. Must be called inside the Tokio runtime.
     pub fn start(
         &self,
         cfg: &RuntimeConfig,
         s: &Server,
         launch: Option<&LaunchConfig>,
     ) -> Result<Arc<ManagedProcess>, RunError> {
-        let mut map = self.lock();
-        if map.get(&s.id).is_some_and(|p| p.is_running()) {
+        let mut inner = self.lock();
+        if inner.reinstalling.contains(&s.id) {
+            return Err(RunError::Reinstalling);
+        }
+        if inner.map.get(&s.id).is_some_and(|p| p.is_running()) {
             return Err(RunError::AlreadyRunning);
         }
         let spec = launch_spec(cfg, s, launch)?;
         let p = ManagedProcess::spawn(&spec, &s.limits, &SupervisorConfig::default())
             .map_err(RunError::Spawn)?;
         let p = Arc::new(p);
-        map.insert(s.id.clone(), p.clone());
+        inner.map.insert(s.id.clone(), p.clone());
         Ok(p)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<ManagedProcess>>> {
-        self.map.lock().unwrap_or_else(|e| e.into_inner())
+    /// Marks the server as being reinstalled and hands back its current
+    /// process, if any. `Err(())` when a reinstall is already under way. From
+    /// here until [`Registry::end_reinstall`], `start` refuses.
+    #[allow(clippy::result_unit_err)]
+    pub fn begin_reinstall(&self, server: &str) -> Result<Option<Arc<ManagedProcess>>, ()> {
+        let mut inner = self.lock();
+        if !inner.reinstalling.insert(server.to_string()) {
+            return Err(());
+        }
+        Ok(inner.map.get(server).cloned())
+    }
+
+    pub fn end_reinstall(&self, server: &str) {
+        self.lock().reinstalling.remove(server);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -180,5 +209,48 @@ pub(crate) fn state_json(p: Option<&ManagedProcess>) -> Value {
         Some(ProcState::Running { pid }) => json!({ "state": "running", "pid": pid }),
         Some(ProcState::Exited { code }) => json!({ "state": "stopped", "code": code }),
         None => json!({ "state": "stopped", "code": null }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use exosphere_core::limits::ServerLimits;
+
+    fn server(id: &str) -> Server {
+        Server {
+            id: id.into(),
+            name: id.into(),
+            kind: ServerKind::Custom,
+            owner_id: None,
+            limits: ServerLimits {
+                memory_mib: 512,
+                cpu_cores: 1,
+                disk_gib: 1,
+            },
+            created_at: 0,
+            description: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_server_being_reinstalled_cannot_start_and_cannot_be_reinstalled_twice() {
+        let reg = Registry::default();
+        let cfg = RuntimeConfig::new(std::env::temp_dir().join("exosphere-no-such-root"));
+        assert!(reg.begin_reinstall("a").unwrap().is_none());
+        assert!(reg.begin_reinstall("a").is_err(), "one reinstall at a time");
+        // Other servers are unaffected.
+        assert!(reg.begin_reinstall("b").is_ok());
+        // The refusal comes before anything about the host is looked at.
+        assert!(matches!(
+            reg.start(&cfg, &server("a"), None),
+            Err(RunError::Reinstalling)
+        ));
+        reg.end_reinstall("a");
+        assert!(matches!(
+            reg.start(&cfg, &server("a"), None),
+            Err(RunError::NotStartable(_))
+        ));
+        assert!(reg.begin_reinstall("a").is_ok(), "free again after it ends");
     }
 }

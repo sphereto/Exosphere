@@ -6,13 +6,18 @@
 //!     [--public 127.0.0.1:8080] [--admin 127.0.0.1:8745] \
 //!     [--host panel.example.com]... [--secure-cookies] [--trust-forwarded-for] \
 //!     [--memory-mib N --cpu-cores N --disk-gib N [--reserved-mib N]] \
-//!     [--data-dir C:\exo\servers [--java C:\java21\bin\java.exe] [--jar server.jar]]
+//!     [--data-dir C:\exo\servers [--java C:\java21\bin\java.exe] [--jar server.jar]] \
+//!     [--ports "25565-25599, 19132"]
 //!
 //! `--data-dir` turns on running servers: each gets a folder there. INTERIM:
 //! servers then run under the panel's own account (see docs/AGENT.md).
-//! The last line tells the panel how much of this PC it may hand out to
-//! servers (`--reserved-mib` is kept back for Windows, default 4096). Without
-//! it, servers cannot be created.
+//! The `--memory-mib` line tells the panel how much of this PC it may hand out
+//! to servers (`--reserved-mib` is kept back for Windows, default 4096).
+//! Without it, servers cannot be created.
+//! `--ports` is the list of ports servers may be given on the Network screen;
+//! each one allocated opens a Windows Firewall rule through the agent
+//! (UNVERIFIED on Windows, see docs/AGENT.md). Without it no port can be
+//! allocated.
 //! ```
 //! TLS is not built in yet. Until it is, keep the public listener on
 //! localhost, or put it behind a TLS reverse proxy that you run.
@@ -21,6 +26,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use exosphere_core::agent::PortPolicy;
 use exosphere_core::limits::HostBudget;
 use exosphere_store::{load_or_create_key, Auth, AuthConfig, Store};
 use exosphere_web::{admin_router, public_router, shared, RuntimeConfig, WebConfig};
@@ -59,6 +65,9 @@ fn parse_args() -> Result<Args, String> {
             "--data-dir" => data_dir = Some(PathBuf::from(value()?)),
             "--java" => java = Some(PathBuf::from(value()?)),
             "--jar" => jar = Some(value()?),
+            "--ports" => {
+                cfg.ports = PortPolicy::parse(&value()?).map_err(|e| format!("--ports: {e}"))?
+            }
             other => return Err(format!("unknown option {other}")),
         }
     }

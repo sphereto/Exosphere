@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::fs;
 
-use exosphere_agent::{AgentError, AgentLink, AgentReply, LocalAgent, MemoryAgent};
+use std::sync::Arc;
+
+use exosphere_agent::{
+    AgentError, AgentLink, AgentReply, Firewall, FirewallError, LocalAgent, MemoryAgent,
+    MemoryFirewall, UnsupportedFirewall,
+};
 use exosphere_core::agent::{
     AgentCommand, AgentPolicy, PortPolicy, ProgramRef, Proto, ProtocolError, ServerId,
 };
@@ -123,16 +128,6 @@ fn unsupported_commands_after_validation_and_refused_before() {
             server_id: id("a"),
             kill: true,
         },
-        AgentCommand::OpenFirewallPort {
-            server_id: id("a"),
-            port: 25565,
-            proto: Proto::Tcp,
-        },
-        AgentCommand::CloseFirewallPort {
-            server_id: id("a"),
-            port: 25565,
-            proto: Proto::Udp,
-        },
     ];
     for c in &cmds {
         match a.send(c) {
@@ -210,4 +205,120 @@ fn agent_link_is_object_safe_and_thread_safe() {
     assert_send_sync::<LocalAgent>();
     assert_send_sync::<MemoryAgent>();
     let _: Box<dyn AgentLink> = Box::new(MemoryAgent::new());
+}
+
+fn open(s: &str, port: u16, proto: Proto) -> AgentCommand {
+    AgentCommand::OpenFirewallPort {
+        server_id: id(s),
+        port,
+        proto,
+    }
+}
+
+fn close(s: &str, port: u16, proto: Proto) -> AgentCommand {
+    AgentCommand::CloseFirewallPort {
+        server_id: id(s),
+        port,
+        proto,
+    }
+}
+
+fn with_firewall(dir: &tempfile::TempDir, fw: Arc<dyn Firewall>) -> LocalAgent {
+    LocalAgent::with_firewall(policy(), dir.path().join("data"), fw)
+}
+
+#[test]
+fn firewall_commands_open_and_close_one_named_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let fw = Arc::new(MemoryFirewall::new());
+    let a = with_firewall(&dir, fw.clone());
+    assert_eq!(
+        a.send(&open("smp", 25565, Proto::Tcp)).unwrap(),
+        AgentReply::Done
+    );
+    assert_eq!(
+        a.send(&open("smp", 25565, Proto::Udp)).unwrap(),
+        AgentReply::Done
+    );
+    assert_eq!(
+        fw.rules(),
+        [
+            ("exosphere-smp-25565-tcp".to_string(), 25565, Proto::Tcp),
+            ("exosphere-smp-25565-udp".to_string(), 25565, Proto::Udp),
+        ]
+    );
+    // Opening again does not stack a second rule.
+    a.send(&open("smp", 25565, Proto::Tcp)).unwrap();
+    assert_eq!(fw.rules().len(), 2);
+    // Closing removes only the one that was named; closing twice is fine.
+    assert_eq!(
+        a.send(&close("smp", 25565, Proto::Tcp)).unwrap(),
+        AgentReply::Done
+    );
+    a.send(&close("smp", 25565, Proto::Tcp)).unwrap();
+    assert_eq!(fw.rules().len(), 1);
+    assert_eq!(fw.rules()[0].0, "exosphere-smp-25565-udp");
+}
+
+#[test]
+fn firewall_commands_outside_the_port_list_never_reach_the_firewall() {
+    let dir = tempfile::tempdir().unwrap();
+    let fw = Arc::new(MemoryFirewall::new());
+    let a = with_firewall(&dir, fw.clone());
+    for port in [3389, 22, 445, 25564, 25600] {
+        assert!(matches!(
+            a.send(&open("smp", port, Proto::Tcp)),
+            Err(AgentError::Refused(ProtocolError::PortNotAllowed(p))) if p == port
+        ));
+    }
+    assert!(fw.rules().is_empty());
+    // A rule that exists is not removed by a refused close either.
+    a.send(&open("smp", 25565, Proto::Tcp)).unwrap();
+    assert!(a.send(&close("smp", 3389, Proto::Tcp)).is_err());
+    assert_eq!(fw.rules().len(), 1);
+}
+
+struct Broken;
+
+impl Firewall for Broken {
+    fn open(&self, _: &str, _: u16, _: Proto) -> Result<(), FirewallError> {
+        Err(FirewallError::Failed("disk full at C:\\secret".into()))
+    }
+    fn close(&self, _: &str) -> Result<(), FirewallError> {
+        Err(FirewallError::Failed("denied".into()))
+    }
+}
+
+#[test]
+fn a_firewall_that_fails_or_does_not_exist_is_reported_honestly() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = with_firewall(&dir, Arc::new(Broken));
+    assert!(matches!(
+        a.send(&open("smp", 25565, Proto::Tcp)),
+        Err(AgentError::Failed(_))
+    ));
+    assert!(matches!(
+        a.send(&close("smp", 25565, Proto::Tcp)),
+        Err(AgentError::Failed(_))
+    ));
+    let a = with_firewall(&dir, Arc::new(UnsupportedFirewall));
+    assert!(matches!(
+        a.send(&open("smp", 25565, Proto::Tcp)),
+        Err(AgentError::Unsupported(_))
+    ));
+    assert!(matches!(
+        a.send(&close("smp", 25565, Proto::Tcp)),
+        Err(AgentError::Unsupported(_))
+    ));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn without_a_platform_backend_the_default_agent_cannot_open_ports() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _) = agent(&dir);
+    assert!(matches!(
+        a.send(&open("smp", 25565, Proto::Tcp)),
+        Err(AgentError::Unsupported(_))
+    ));
 }

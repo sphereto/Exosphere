@@ -161,6 +161,23 @@ CREATE TABLE server_startup (
     command   TEXT NOT NULL
 );
 ",
+    "
+ALTER TABLE servers ADD COLUMN description TEXT NOT NULL DEFAULT '';
+",
+    "
+CREATE TABLE allocations (
+    server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    port       INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+    proto      TEXT NOT NULL CHECK (proto IN ('tcp', 'udp')),
+    alias      TEXT NOT NULL DEFAULT '',
+    notes      TEXT NOT NULL DEFAULT '',
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (port, proto)
+);
+CREATE INDEX allocations_server ON allocations(server_id);
+CREATE UNIQUE INDEX allocations_one_primary ON allocations(server_id) WHERE is_primary = 1;
+",
 ];
 
 pub struct Store {

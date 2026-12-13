@@ -68,3 +68,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   content route, and an upload body is read only after the permission check.
   Adds `tokio-util`. The minimum Rust version is now stated as 1.89, which the
   lockfile and `zip` already required.
+- Settings routes in `exosphere-web` (step 3): `POST /api/servers/{id}/rename`
+  now also saves an optional description (new `description` column on
+  servers, up to 200 characters, shown in the server JSON), and
+  `POST /api/servers/{id}/reinstall` (`settings.reinstall`) stops the server
+  and runs the agent's folder preparation again without touching any file.
+  Starting is refused while it runs; the outcome is audited. There is no
+  install script yet.
+- Network routes (step 3): a server's ports ("allocations") in a new
+  `allocations` table. `GET /api/servers/{id}/allocations` needs
+  `network.read`; adding, removing and choosing the primary port are the host
+  administrator's, on the admin door only. Ports come from a host-wide list
+  (`--ports`), each pair belongs to one server, at most 5 per server. The
+  record and the firewall rule are changed in an order that never leaves a
+  port open without a record, and deleting a server closes its rules first.
+- Agent: `OpenFirewallPort` and `CloseFirewallPort` now work through a
+  `Firewall` backend. The Windows backend (`netsh advfirewall`) is
+  **unverified**; other platforms report `Unsupported`. The web service now
+  passes `--ports` to the agent's policy too.

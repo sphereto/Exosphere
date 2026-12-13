@@ -56,6 +56,8 @@ pub struct Server {
     pub owner_id: Option<UserId>,
     pub limits: ServerLimits,
     pub created_at: u64,
+    /// Free text shown on the Settings screen; empty when none was written.
+    pub description: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +79,10 @@ pub enum ServerError {
     Invalid(String),
     #[error("a server with that id already exists")]
     IdTaken,
+    /// The request is fine but clashes with what exists (a port already
+    /// taken, a limit reached).
+    #[error("{0}")]
+    Conflict(String),
     #[error(transparent)]
     Budget(#[from] BudgetError),
     #[error("these permissions can run code on the host as the server's account and must be confirmed: {}",
@@ -132,8 +138,23 @@ fn clean_name(name: &str) -> Result<String, ServerError> {
     Ok(n.to_string())
 }
 
+/// Longest description, in characters.
+pub const MAX_DESCRIPTION: usize = 200;
+
+fn clean_description(text: &str) -> Result<String, ServerError> {
+    let t = text.trim();
+    if t.chars().count() > MAX_DESCRIPTION || t.chars().any(char::is_control) {
+        return Err(ServerError::Invalid(format!(
+            "description must be at most {MAX_DESCRIPTION} characters on one line"
+        )));
+    }
+    Ok(t.to_string())
+}
+
+// `description` stays last: the owner-first listing query reads its own
+// extra column right after these.
 const SERVER_COLUMNS: &str =
-    "id, name, kind, owner_id, memory_mib, cpu_cores, disk_gib, created_at";
+    "id, name, kind, owner_id, memory_mib, cpu_cores, disk_gib, created_at, description";
 
 fn server_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Server> {
     let kind: String = r.get(2)?;
@@ -148,6 +169,7 @@ fn server_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Server> {
             disk_gib: r.get::<_, i64>(6)? as u64,
         },
         created_at: r.get::<_, i64>(7)? as u64,
+        description: r.get(8)?,
     })
 }
 
@@ -276,7 +298,7 @@ impl Store {
              ORDER BY 2"
         ))?;
         for row in st.query_map(params![user.id], |r| {
-            Ok((server_from_row(r)?, r.get::<_, i64>(8)? == 1))
+            Ok((server_from_row(r)?, r.get::<_, i64>(9)? == 1))
         })? {
             let (s, owned) = row?;
             out.push((s, if owned { Role::Owner } else { Role::Subuser }));
@@ -404,13 +426,32 @@ impl Store {
         name: &str,
         now: u64,
     ) -> Result<(), ServerError> {
+        self.update_server_settings(actor, server, name, None, now)
+    }
+
+    /// The Settings screen's "Save changes": the name, and the description
+    /// when one is given (`None` leaves it as it was). Both need
+    /// `settings.rename`. Nothing is written unless both values are valid.
+    pub fn update_server_settings(
+        &mut self,
+        actor: UserId,
+        server: &str,
+        name: &str,
+        description: Option<&str>,
+        now: u64,
+    ) -> Result<(), ServerError> {
         self.require(actor, server, Permission::SettingsRename)?;
         let name = clean_name(name)?;
+        let description = description.map(clean_description).transpose()?;
+        // One statement, so a name and a description change together or not at all.
         self.conn.execute(
-            "UPDATE servers SET name = ?2 WHERE id = ?1",
-            params![server, name],
+            "UPDATE servers SET name = ?2, description = COALESCE(?3, description) WHERE id = ?1",
+            params![server, name, description],
         )?;
         self.audit(Some(actor), "server_renamed", server, "", now)?;
+        if description.is_some() {
+            self.audit(Some(actor), "server_description", server, "", now)?;
+        }
         Ok(())
     }
 

@@ -3,12 +3,14 @@
 //! `exosphere-auth`. Every function takes the current time as an argument so
 //! expiry and lockout rules can be tested without waiting.
 
+mod allocations;
 mod auth;
 mod invites;
 mod servers;
 mod startup;
 mod store;
 
+pub use allocations::{Allocation, MAX_ALLOCATIONS};
 pub use auth::{
     AdminError, Auth, AuthConfig, EnrollStart, LoginError, LoginOutcome, ResetError, SessionError,
     SessionInfo, PENDING_SECONDS,

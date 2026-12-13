@@ -20,9 +20,11 @@ mod account_mail;
 mod console;
 mod files;
 mod mail;
+mod network;
 mod players;
 mod power;
 mod runtime;
+mod settings;
 mod startup;
 
 pub use runtime::RuntimeConfig;
@@ -69,6 +71,9 @@ pub struct WebConfig {
     /// Where servers live and what runs them. `None` means this panel
     /// manages accounts and permissions but cannot start servers.
     pub runtime: Option<RuntimeConfig>,
+    /// The ports servers may use (`--ports`). Empty: no port can be allocated.
+    /// The agent applies the same list again before touching the firewall.
+    pub ports: PortPolicy,
 }
 
 pub struct Shared {
@@ -110,8 +115,7 @@ pub fn shared_with_mailer(
     clock: impl Fn() -> u64 + Send + Sync + 'static,
 ) -> Arc<Shared> {
     let agent = cfg.runtime.as_ref().map(|rt| {
-        // Only folder creation exists in the agent so far, and it needs no ports.
-        let policy = AgentPolicy::new(PortPolicy::default());
+        let policy = AgentPolicy::new(cfg.ports.clone());
         Arc::new(LocalAgent::new(policy, rt.data_root.clone())) as Arc<dyn AgentLink>
     });
     shared_with_agent(auth, cfg, mailer, agent, clock)
@@ -198,6 +202,7 @@ fn build(st: AppState) -> Router {
         .route("/api/servers", get(servers_list))
         .route("/api/servers/{id}", get(server_get))
         .route("/api/servers/{id}/rename", post(server_rename))
+        .route("/api/servers/{id}/reinstall", post(settings::reinstall))
         .route("/api/servers/{id}/status", get(power::status))
         .route("/api/servers/{id}/power", post(power::power))
         .route("/api/servers/{id}/console", get(console::console))
@@ -211,6 +216,7 @@ fn build(st: AppState) -> Router {
         .route("/api/servers/{id}/files/rename", post(files::rename))
         .route("/api/servers/{id}/files/delete", post(files::delete))
         .route("/api/servers/{id}/files/extract", post(files::extract))
+        .route("/api/servers/{id}/allocations", get(network::list))
         .route("/api/servers/{id}/players", get(players::get))
         .route("/api/servers/{id}/players/add", post(players::add))
         .route("/api/servers/{id}/players/remove", post(players::remove))
@@ -284,6 +290,15 @@ fn build(st: AppState) -> Router {
             .route("/api/admin/servers", post(admin_server_create))
             .route("/api/admin/servers/{id}/owner", post(admin_server_owner))
             .route("/api/admin/servers/{id}/limits", post(admin_server_limits))
+            .route("/api/admin/servers/{id}/allocations", post(network::add))
+            .route(
+                "/api/admin/servers/{id}/allocations/primary",
+                post(network::primary),
+            )
+            .route(
+                "/api/admin/servers/{id}/allocations/remove",
+                post(network::remove),
+            )
             .route("/api/admin/servers/{id}/delete", post(admin_server_delete));
     }
     r.layer(middleware::from_fn_with_state(st.clone(), guard))
@@ -987,7 +1002,9 @@ fn server_err(e: ServerError) -> ApiError {
         ServerError::NotFound => ApiError::new(StatusCode::NOT_FOUND, "not found"),
         ServerError::Forbidden(m) => ApiError::new(StatusCode::FORBIDDEN, m),
         ServerError::Invalid(m) => ApiError::new(StatusCode::BAD_REQUEST, m),
-        ServerError::IdTaken => ApiError::new(StatusCode::CONFLICT, e.to_string()),
+        ServerError::IdTaken | ServerError::Conflict(_) => {
+            ApiError::new(StatusCode::CONFLICT, e.to_string())
+        }
         ServerError::Budget(b) => ApiError::new(StatusCode::CONFLICT, b.to_string()),
         ServerError::HighImpactUnconfirmed(list) => {
             let mut err = ApiError::new(
@@ -1014,7 +1031,7 @@ fn permission_keys(set: &PermissionSet) -> Vec<&'static str> {
 
 fn server_json(s: &exosphere_store::Server, role: Value, permissions: Vec<&'static str>) -> Value {
     json!({
-        "id": s.id, "name": s.name, "kind": s.kind.as_str(), "owner_id": s.owner_id,
+        "id": s.id, "name": s.name, "description": s.description, "kind": s.kind.as_str(), "owner_id": s.owner_id,
         "memory_mib": s.limits.memory_mib, "cpu_cores": s.limits.cpu_cores, "disk_gib": s.limits.disk_gib,
         "role": role, "permissions": permissions,
     })
@@ -1077,6 +1094,8 @@ async fn server_get(
 #[derive(Deserialize)]
 struct NameBody {
     name: String,
+    /// Left out: the description stays as it is. Empty: it is cleared.
+    description: Option<String>,
 }
 
 async fn server_rename(
@@ -1089,7 +1108,8 @@ async fn server_rename(
     let (_, info) = require_session(&st, &headers, true).await?;
     let me = info.user.id;
     with_auth(&st, move |a, now| {
-        a.store_mut().rename_server(me, &id, &b.name, now)
+        a.store_mut()
+            .update_server_settings(me, &id, &b.name, b.description.as_deref(), now)
     })
     .await?
     .map_err(server_err)?;
@@ -1304,6 +1324,9 @@ async fn admin_server_delete(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let me = require_admin(&st, &headers, true).await?.user.id;
+    // Close the server's firewall rules first. If one cannot be closed the
+    // server stays, so no rule is left open for a server that is gone.
+    network::close_all(&st, me, &id).await?;
     let sid = id.clone();
     with_auth(&st, move |a, now| {
         a.store_mut().delete_server(me, &sid, now)

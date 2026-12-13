@@ -608,3 +608,106 @@ fn the_audit_log_records_ownership_and_permission_changes() {
     assert!(log[1].detail.contains("bob") && log[1].detail.contains("files.write"));
     assert!(actions.contains(&"server_created"));
 }
+
+#[test]
+fn settings_change_name_and_description_together_or_not_at_all() {
+    let mut f = fixture();
+    assert_eq!(f.s.access(f.alice, "survival").unwrap().0.description, "");
+
+    // The description is trimmed; the name is changed in the same call.
+    f.s.update_server_settings(
+        f.alice,
+        "survival",
+        "Renamed",
+        Some("  Our survival world  "),
+        T0,
+    )
+    .unwrap();
+    let (s, _) = f.s.access(f.alice, "survival").unwrap();
+    assert_eq!(
+        (s.name.as_str(), s.description.as_str()),
+        ("Renamed", "Our survival world")
+    );
+
+    // No description given: it stays. The plain rename keeps working too.
+    f.s.rename_server(f.alice, "survival", "Again", T0).unwrap();
+    let (s, _) = f.s.access(f.alice, "survival").unwrap();
+    assert_eq!(
+        (s.name.as_str(), s.description.as_str()),
+        ("Again", "Our survival world")
+    );
+
+    // An empty description clears it.
+    f.s.update_server_settings(f.alice, "survival", "Again", Some(""), T0)
+        .unwrap();
+    assert_eq!(f.s.access(f.alice, "survival").unwrap().0.description, "");
+
+    // A bad description refuses the whole save: the new name is not applied either.
+    f.s.update_server_settings(f.alice, "survival", "Again", Some("keep me"), T0)
+        .unwrap();
+    for bad in [
+        "x".repeat(201),
+        "two\nlines".to_string(),
+        "bell\u{7}".to_string(),
+    ] {
+        assert!(matches!(
+            f.s.update_server_settings(f.alice, "survival", "Changed", Some(&bad), T0),
+            Err(ServerError::Invalid(_))
+        ));
+    }
+    let (s, _) = f.s.access(f.alice, "survival").unwrap();
+    assert_eq!(
+        (s.name.as_str(), s.description.as_str()),
+        ("Again", "keep me")
+    );
+    // Exactly 200 characters is fine.
+    f.s.update_server_settings(f.alice, "survival", "Again", Some(&"é".repeat(200)), T0)
+        .unwrap();
+
+    // Changes are audited, and the description is not copied into the log.
+    let log = f.s.recent_audit(50).unwrap();
+    assert!(log.iter().any(|e| e.action == "server_description"));
+    assert!(log.iter().all(|e| !e.detail.contains("keep me")));
+}
+
+#[test]
+fn changing_the_description_needs_the_rename_permission() {
+    let mut f = fixture();
+    f.s.set_member(
+        f.alice,
+        "survival",
+        "bob",
+        perms(&["console.view"]),
+        false,
+        T0,
+    )
+    .unwrap();
+    // Without settings.rename: refused, and nothing changed.
+    assert!(matches!(
+        f.s.update_server_settings(f.bob, "survival", "Hijacked", Some("mine now"), T0),
+        Err(ServerError::Forbidden(_))
+    ));
+    // No access at all: the server does not exist as far as carol can tell.
+    assert!(matches!(
+        f.s.update_server_settings(f.carol, "survival", "Hijacked", Some("mine now"), T0),
+        Err(ServerError::NotFound)
+    ));
+    let (s, _) = f.s.access(f.alice, "survival").unwrap();
+    assert_eq!(
+        (s.name.as_str(), s.description.as_str()),
+        ("Survival SMP", "")
+    );
+    // With the permission it works.
+    f.s.set_member(
+        f.alice,
+        "survival",
+        "bob",
+        perms(&["console.view", "settings.rename"]),
+        false,
+        T0,
+    )
+    .unwrap();
+    f.s.update_server_settings(f.bob, "survival", "Bob's", Some("hi"), T0)
+        .unwrap();
+    assert_eq!(f.s.access(f.alice, "survival").unwrap().0.description, "hi");
+}

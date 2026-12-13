@@ -68,8 +68,8 @@ no access to a server gets `404`, never `403`, so server ids cannot be probed.
 | --- | --- | --- |
 | `GET /api/permissions` | session | the 26 permission keys, each with `high_impact` |
 | `GET /api/servers` | session | the servers you can see, with your `role` and `permissions` |
-| `GET /api/servers/{id}` | session | one server, your role and permissions |
-| `POST /api/servers/{id}/rename` `{name}` | `settings.rename` + CSRF | |
+| `GET /api/servers/{id}` | session | one server (`id`, `name`, `description`, `kind`, limits), your role and permissions |
+| `POST /api/servers/{id}/rename` `{name, description?}` | `settings.rename` + CSRF | the Settings screen's Save changes; see Settings below |
 | `GET /api/servers/{id}/members` | owner or admin | subusers and their permissions |
 | `POST /api/servers/{id}/members` `{username, permissions:[...], confirm_high_impact}` | owner or admin + CSRF | adds an existing account or changes its permissions |
 | `POST /api/servers/{id}/members/{user_id}/remove` | owner or admin + CSRF | |
@@ -133,6 +133,36 @@ with `--jar` (default `server.jar`) from its folder, and Bedrock runs
 `bedrock_server.exe` from its folder. A `custom` server cannot start until its
 start command is set.
 
+## Settings: rename, description, reinstall
+
+The Settings screen has Save changes and Reinstall. Both check the permission
+first (no access at all is `404`).
+
+| Method and path | Needs | Result |
+| --- | --- | --- |
+| `POST /api/servers/{id}/rename` `{name, description?}` | `settings.rename` + CSRF | `200`. `name` is 1 to 48 characters. `description` is at most 200 characters on one line; leave it out to keep the current one, send `""` to clear it. A bad value is `400` and **nothing** is saved. The description is not copied into the audit log |
+| `POST /api/servers/{id}/reinstall` | `settings.reinstall` + CSRF | `202 {status: "reinstalling"}`, finished in the background. `409` if it is already being reinstalled. `503` when the host is not set up to run servers (no `--data-dir`) |
+
+What reinstall does today: it **stops the server** (a polite stop, then a
+forced one after the stop timeout) and runs the agent's `PrepareFolder` again,
+which recreates a missing server folder and, once the agent can do it on
+Windows, re-applies the folder's permissions. **It does not change or delete
+any file in the server's folder.** There is no install script, jar download or
+template yet; they come with server templates.
+
+- While it runs, starting the server answers `409 "the server is being
+  reinstalled"`. The mark is cleared when it ends, including when it fails.
+- It stops a running server by itself: `settings.reinstall` is enough, the
+  person does not also need `power.stop`. Give it to people you would let stop
+  the server.
+- The result is written to the audit log (`server_reinstall` when accepted,
+  then `server_reinstall_done` or `server_reinstall_failed`) and, if the server
+  has a console, as a system line there. Failure details go to the host's log,
+  never to the user.
+- The debug-information card's **Host** line has no data behind it yet (it
+  needs the host name from Panel settings). Server id and limits are in
+  `GET /api/servers/{id}`.
+
 ## Startup: runtimes and start commands
 
 The host admin registers **runtimes** (Java 17, Java 21, Node.js, Python...) as
@@ -188,6 +218,45 @@ every other write still needs `application/json`. Writes, renames, deletes,
 folder creation and extraction are audited with the server and path. Reads are
 not. There is no disk quota yet (that is the NTFS quota in the agent), and no
 streaming upload: anything over 64 MiB must wait for one.
+
+## Network: ports
+
+A server's ports ("allocations"). Reading needs `network.read` (no access at
+all is `404`). **Changing ports is the host administrator's alone**, on the
+admin door (`127.0.0.1`), because a port is shared by the whole host and opens
+a hole in its firewall; there is no permission to delegate it, so even a
+server's owner cannot. The public door does not have those routes.
+
+| Method and path | Needs | Result |
+| --- | --- | --- |
+| `GET /api/servers/{id}/allocations` | `network.read` | `{allocations: [{port, proto, alias, notes, primary}], limit}`, primary first, then by port. `limit` is 5 |
+| `POST /api/admin/servers/{id}/allocations` `{port, proto?, alias?, notes?}` | host admin + CSRF | `201` with the new entry. `proto` is `"tcp"` or `"udp"`; left out it is UDP for Bedrock and TCP otherwise. `alias` up to 64 and `notes` up to 100 characters on one line |
+| `POST /api/admin/servers/{id}/allocations/primary` `{port, proto}` | host admin + CSRF | `200` |
+| `POST /api/admin/servers/{id}/allocations/remove` `{port, proto}` | host admin + CSRF | `200` |
+
+- **Where ports come from.** One host-wide list, given to the panel with
+  `--ports "25565-25599, 19132"`. Without it no port can be allocated (`400`).
+  The agent checks the same list again before it touches the firewall.
+- **Rules.** A port and protocol pair belongs to at most one server (`409`;
+  the message does not say which). At most 5 per server (`409`). The first port
+  added is the primary. The primary cannot be removed while others remain
+  (`409`): make another one primary first.
+- **Firewall order, so a port is never open without a record.** Add writes the
+  record, then opens the firewall; if that fails the record is removed again
+  and the answer is `500` (or `503` when this host has no firewall backend).
+  Remove closes the firewall first, then deletes the record; if closing fails
+  the record stays. Deleting a server closes all its rules first and is
+  refused if any cannot be closed (a retry closes the rest). Why a firewall
+  call failed goes to the host's log, never to the user.
+- `503` also when the host has no `--data-dir` (no agent).
+- Every change is audited (`allocation_added`, `allocation_primary`,
+  `allocation_removed`, and `allocation_open_failed`).
+- **Not covered yet.** The screen's "IP address" column has no data: the panel
+  does not know the host's public address until Panel settings exists. The
+  rules are not tied to the server's account (that needs `StartProcess`). Only
+  the port is open; nothing checks that something is listening.
+- Removing an allocation whose port has since left `--ports` is refused by the
+  agent until the port is added back to the list.
 
 ## Players
 

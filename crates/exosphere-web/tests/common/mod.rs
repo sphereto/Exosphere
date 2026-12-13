@@ -68,6 +68,30 @@ impl World {
         }
     }
 
+    /// Like `with_agent`, but the database is a file under `dir`, so a test can
+    /// read the audit log afterwards with [`audit_actions`].
+    pub fn with_agent_and_file_db(
+        dir: &std::path::Path,
+        cfg: WebConfig,
+        agent: Arc<dyn AgentLink>,
+    ) -> World {
+        let clock = Arc::new(AtomicU64::new(T0));
+        let c = clock.clone();
+        let key = exosphere_store::load_or_create_key(&dir.join("panel.key")).unwrap();
+        let auth = Auth::new(
+            Store::open(&dir.join("panel.db"), key).unwrap(),
+            AuthConfig::default(),
+        );
+        let mailer = Arc::new(MemoryMailer::new());
+        World {
+            shared: shared_with_agent(auth, cfg, mailer.clone(), Some(agent), move || {
+                c.load(Ordering::SeqCst)
+            }),
+            clock,
+            mailer,
+        }
+    }
+
     pub fn default() -> World {
         World::new(WebConfig {
             public_hosts: vec![PUBLIC_HOST.into()],
@@ -372,4 +396,17 @@ pub fn grant(owner: &mut Site, user: &str, keys: &[&str]) {
         json!({"username": user, "permissions": keys, "confirm_high_impact": true}),
     );
     assert!(r.status.is_success(), "{:?} {:?}", r.status, r.body);
+}
+
+/// The actions in the audit log of a [`World::with_agent_and_file_db`] world,
+/// read through a second connection to the same database file.
+pub fn audit_actions(dir: &std::path::Path) -> Vec<String> {
+    let key = exosphere_store::load_or_create_key(&dir.join("panel.key")).unwrap();
+    let store = Store::open(&dir.join("panel.db"), key).unwrap();
+    store
+        .recent_audit(1000)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .collect()
 }
