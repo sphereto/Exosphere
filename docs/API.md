@@ -163,6 +163,57 @@ flags), which is why it is one of the four permissions that need a
 confirmation when granted. Environment variables (and encrypted bot tokens)
 come with the Discord bot step.
 
+## Files
+
+All paths are relative to the server's own folder: no leading slash, `""` is
+the folder itself. Every call checks the permission first (no access at all is
+`404`); with no `--data-dir` the answer is `503`. The path rules, and the
+refusal to follow symlinks, junctions and other links, are in `docs/FILES.md`.
+Bad paths are `400` with the reason; `404` not found; `409` already exists or
+wrong kind; `413` too large.
+
+| Method and path | Needs | Result |
+| --- | --- | --- |
+| `GET /api/servers/{id}/files?path=` | `files.read` | `{path, entries: [{name, is_dir, size, modified}]}`, folders first |
+| `GET /api/servers/{id}/files/content?path=` | `files.read` | `{content, size}` for the editor. `413` over 2 MiB, `415` if not UTF-8 text |
+| `GET /api/servers/{id}/files/download?path=` | `files.read` | the raw file, streamed, always `attachment` and `application/octet-stream` |
+| `PUT /api/servers/{id}/files/content?path=` | `files.write` + CSRF | the request body (`Content-Type: application/octet-stream`) becomes the file, replaced atomically. Editor saves and uploads. At most 64 MiB; the body is read only after the permission check |
+| `POST /api/servers/{id}/files/mkdir` `{path}` | `files.write` + CSRF | one level; the parent must exist |
+| `POST /api/servers/{id}/files/rename` `{from, to}` | `files.write` + CSRF | `409` if `to` exists |
+| `POST /api/servers/{id}/files/delete` `{path}` | `files.delete` + CSRF | files and folders; the root itself is refused; a folder containing a link is refused whole |
+| `POST /api/servers/{id}/files/extract` `{path, dest}` | `files.write` + CSRF | unpacks a zip already in the folder. Never overwrites, all or nothing, zip-slip and zip-bomb limits. `{files, folders, bytes}` |
+
+The raw-bytes content type is accepted only for `PUT` on the content route;
+every other write still needs `application/json`. Writes, renames, deletes,
+folder creation and extraction are audited with the server and path. Reads are
+not. There is no disk quota yet (that is the NTFS quota in the agent), and no
+streaming upload: anything over 64 MiB must wait for one.
+
+## Players
+
+Java servers have `whitelist`, `ops`, `banned_players`, `banned_ips`; Bedrock
+servers have `allowlist` and `permissions`; other kinds answer `409`.
+
+| Method and path | Needs | Result |
+| --- | --- | --- |
+| `GET /api/servers/{id}/players` | `players.read` | `{kind, running, lists: {<name>: [{name, id, detail}]}}` |
+| `POST /api/servers/{id}/players/add` `{list, name, ...}` | `players.manage` + CSRF | `201`. Extra fields: `id` (Java UUID or Bedrock XUID), `level` (ops, 1 to 4, required), `bypasses_player_limit`, `reason`, `expires` (bans), `permission` (Bedrock: visitor, member, operator) |
+| `POST /api/servers/{id}/players/remove` `{list, name}` | `players.manage` + CSRF | removes every entry with that name |
+
+- **Changes are refused (`409`) while the server runs.** A running Minecraft
+  server keeps these lists in memory and can overwrite the files.
+- Java entries need a UUID. Looking a name up needs the network, which the
+  panel does not use yet, so without `id` the panel works the UUID out itself
+  **only** if `server.properties` says `online-mode=false`; otherwise the
+  request is refused (`400`) and must carry the UUID.
+- Bans record the signed-in user as the source (`Exosphere (<username>)`), the
+  time in Minecraft's format, and `forever` unless `expires` is given. Bedrock
+  `permissions` is keyed by XUID.
+- A list file that is damaged answers `422` and is left untouched. The file
+  formats come from the `exosphere-players` crate and are not yet checked
+  against a real Minecraft server (see `docs/PLAYERS.md`).
+- Changes are audited.
+
 ## Email: invitations, forgotten passwords, settings
 
 Sending needs the host administrator to save SMTP settings and the panel's

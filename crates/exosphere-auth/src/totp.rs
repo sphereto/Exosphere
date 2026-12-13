@@ -115,7 +115,7 @@ pub fn verify(
             width = DIGITS as usize
         );
         let ok: bool = want.as_bytes().ct_eq(digits.as_bytes()).into();
-        let fresh = last_used_step.map_or(true, |last| step > last);
+        let fresh = last_used_step.is_none_or(|last| step > last);
         if ok && fresh && matched.is_none() {
             matched = Some(step);
         }

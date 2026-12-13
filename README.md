@@ -20,6 +20,8 @@ This repository holds the **step 1 proof of concept**, not the panel yet.
 | `exosphere-store` | SQLite storage: sign-in flow (password, 2FA, sessions), admin actions, servers, owners, subuser permissions, audit log |
 | `exosphere-web` | The HTTP API and the `exosphere-panel` program: public door for users, loopback-only admin door for the host PC (see `docs/API.md`) |
 | `exosphere-agent` | The elevated-agent protocol: `AgentLink`, a `LocalAgent` that creates server folders, and a recording test double. Everything else returns Unsupported for now (`docs/AGENT.md`) |
+| `exosphere-files` | Safe file operations inside one server's folder: list, read, atomic write, rename, delete, zip extraction; links and junctions refused (`docs/FILES.md`) |
+| `exosphere-players` | Reads and edits Minecraft player-list files (Java whitelist, ops, bans; Bedrock allowlist, permissions) (`docs/PLAYERS.md`) |
 | `exosphere-poc` | Runs one server and streams its console over a WebSocket, checking permissions on every message |
 
 ## Getting started (install and usage)

@@ -60,3 +60,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Minecraft's file layout, validation, size limits and `offline_uuid`. File
   formats are from memory, not checked against a real server. See
   `docs/PLAYERS.md`.
+- Files and Players routes in `exosphere-web` (step 3): list, read, download,
+  save, upload, mkdir, rename, delete and zip extraction inside a server's own
+  folder, each with its own permission and audited; player lists (whitelist,
+  ops, bans, IP bans, Bedrock allowlist and permissions) with edits refused
+  while the server runs. Raw file bytes are accepted only for `PUT` on the
+  content route, and an upload body is read only after the permission check.
+  Adds `tokio-util`. The minimum Rust version is now stated as 1.89, which the
+  lockfile and `zip` already required.

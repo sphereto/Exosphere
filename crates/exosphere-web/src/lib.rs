@@ -18,7 +18,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod account_mail;
 mod console;
+mod files;
 mod mail;
+mod players;
 mod power;
 mod runtime;
 mod startup;
@@ -77,6 +79,8 @@ pub struct Shared {
     /// `None` when no runtime is configured.
     agent: Option<Arc<dyn AgentLink>>,
     registry: runtime::Registry,
+    /// One player-list edit at a time (each is read, change, write).
+    players_lock: tokio::sync::Mutex<()>,
     cfg: WebConfig,
 }
 
@@ -127,6 +131,7 @@ pub fn shared_with_agent(
         mailer,
         agent,
         registry: runtime::Registry::default(),
+        players_lock: tokio::sync::Mutex::new(()),
         cfg,
     })
 }
@@ -196,6 +201,19 @@ fn build(st: AppState) -> Router {
         .route("/api/servers/{id}/status", get(power::status))
         .route("/api/servers/{id}/power", post(power::power))
         .route("/api/servers/{id}/console", get(console::console))
+        .route("/api/servers/{id}/files", get(files::list))
+        .route(
+            "/api/servers/{id}/files/content",
+            get(files::content).put(files::write),
+        )
+        .route("/api/servers/{id}/files/download", get(files::download))
+        .route("/api/servers/{id}/files/mkdir", post(files::mkdir))
+        .route("/api/servers/{id}/files/rename", post(files::rename))
+        .route("/api/servers/{id}/files/delete", post(files::delete))
+        .route("/api/servers/{id}/files/extract", post(files::extract))
+        .route("/api/servers/{id}/players", get(players::get))
+        .route("/api/servers/{id}/players/add", post(players::add))
+        .route("/api/servers/{id}/players/remove", post(players::remove))
         .route("/api/runtimes", get(startup::runtimes))
         .route(
             "/api/servers/{id}/startup",
@@ -575,7 +593,17 @@ async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.to_ascii_lowercase().starts_with("application/json"));
-        if !json_body {
+        // The one exception: a file's raw bytes (an editor save or an upload).
+        // A web page on another site cannot send this content type without a
+        // CORS preflight, which the panel never answers, and the origin and
+        // CSRF checks below still apply.
+        let file_bytes = req.method() == Method::PUT
+            && files::is_content_path(req.uri().path())
+            && headers
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.eq_ignore_ascii_case("application/octet-stream"));
+        if !json_body && !file_bytes {
             return secure_headers(
                 ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send application/json")
                     .into_response(),

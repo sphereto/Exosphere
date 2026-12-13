@@ -1,0 +1,19 @@
+[package]
+name = "exosphere-files"
+description = "Exosphere Panel: safe file operations inside one server's folder (no HTTP, no database)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+exosphere-core = { path = "../exosphere-core" }
+thiserror = "2"
+# Pure-Rust deflate only: no bzip2/zstd/lzma C code, no encryption, no zopfli.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# zip's `deflate-flate2` leaves flate2 without a backend. Choose the safe-Rust
+# one (miniz_oxide) here; this crate does not call flate2 itself.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+tempfile = "3"

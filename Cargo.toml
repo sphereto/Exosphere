@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/exosphere-core", "crates/exosphere-supervisor", "crates/exosphere-poc", "crates/exosphere-auth", "crates/exosphere-store", "crates/exosphere-web", "crates/exosphere-mail", "crates/exosphere-agent", "crates/exosphere-players"]
+members = ["crates/exosphere-core", "crates/exosphere-supervisor", "crates/exosphere-poc", "crates/exosphere-auth", "crates/exosphere-store", "crates/exosphere-web", "crates/exosphere-mail", "crates/exosphere-agent", "crates/exosphere-players", "crates/exosphere-files"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-only"
-rust-version = "1.80"
+rust-version = "1.89"
 
 [profile.release]
 strip = true

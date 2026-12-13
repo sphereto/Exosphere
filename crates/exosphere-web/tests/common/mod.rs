@@ -115,6 +115,8 @@ pub struct Reply {
     pub status: StatusCode,
     pub headers: HeaderMap,
     pub body: Value,
+    /// The response body as sent, for downloads.
+    pub raw: Vec<u8>,
 }
 
 impl Site {
@@ -133,6 +135,42 @@ impl Site {
         method: Method,
         path: &str,
         body: Option<Value>,
+        extra: &[(&str, &str)],
+    ) -> Reply {
+        let payload = body.map(|v| (v.to_string().into_bytes(), true));
+        self.request_payload(method, path, payload, extra)
+    }
+
+    /// A request with a raw body (an upload or an editor save) and the CSRF header.
+    pub fn put_raw_csrf(&mut self, path: &str, data: Vec<u8>) -> Reply {
+        let c = self.csrf.clone();
+        self.request_payload(
+            Method::PUT,
+            path,
+            Some((data, false)),
+            &[
+                ("x-csrf-token", &c),
+                ("content-type", "application/octet-stream"),
+            ],
+        )
+    }
+
+    /// Like `put_raw_csrf` but without the CSRF header.
+    pub fn put_raw(&mut self, path: &str, data: Vec<u8>) -> Reply {
+        self.request_payload(
+            Method::PUT,
+            path,
+            Some((data, false)),
+            &[("content-type", "application/octet-stream")],
+        )
+    }
+
+    /// `payload` is the body and whether it is JSON (which sets the content type).
+    fn request_payload(
+        &mut self,
+        method: Method,
+        path: &str,
+        payload: Option<(Vec<u8>, bool)>,
         extra: &[(&str, &str)],
     ) -> Reply {
         let scheme = if self.host == PUBLIC_HOST {
@@ -160,12 +198,12 @@ impl Site {
             let c: Vec<String> = self.jar.iter().map(|(k, v)| format!("{k}={v}")).collect();
             b = b.header("cookie", c.join("; "));
         }
-        let body = match body {
-            Some(v) => {
-                if !extra.iter().any(|(k, _)| *k == "content-type") {
+        let body = match payload {
+            Some((bytes, json)) => {
+                if json && !extra.iter().any(|(k, _)| *k == "content-type") {
                     b = b.header("content-type", "application/json");
                 }
-                Body::from(v.to_string())
+                Body::from(bytes)
             }
             None => Body::empty(),
         };
@@ -173,7 +211,7 @@ impl Site {
         req.extensions_mut().insert(ConnectInfo(self.peer));
         let resp = futures_block(self.router.clone().oneshot(req)).unwrap();
         let (parts, body) = resp.into_parts();
-        let bytes = futures_block(axum::body::to_bytes(body, 1 << 20)).unwrap();
+        let bytes = futures_block(axum::body::to_bytes(body, 16 << 20)).unwrap();
         for sc in parts.headers.get_all("set-cookie") {
             let sc = sc.to_str().unwrap();
             let (pair, attrs) = sc.split_once(';').unwrap();
@@ -188,6 +226,7 @@ impl Site {
             status: parts.status,
             headers: parts.headers,
             body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            raw: bytes.to_vec(),
         }
     }
 
