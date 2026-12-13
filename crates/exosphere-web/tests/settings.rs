@@ -14,7 +14,9 @@ use common::*;
 use exosphere_agent::{AgentError, MemoryAgent};
 use exosphere_core::agent::AgentCommand;
 use exosphere_web::{RuntimeConfig, WebConfig};
-use serde_json::{json, Value};
+use serde_json::json;
+#[cfg(unix)]
+use serde_json::Value;
 
 const RENAME: &str = "/api/servers/survival/rename";
 const REINSTALL: &str = "/api/servers/survival/reinstall";
