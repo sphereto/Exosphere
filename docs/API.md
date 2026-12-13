@@ -258,6 +258,40 @@ server's owner cannot. The public door does not have those routes.
 - Removing an allocation whose port has since left `--ports` is refused by the
   agent until the port is added back to the list.
 
+## Activity: who did what
+
+`GET /api/servers/{id}/activity` needs `activity.read` (no access at all is
+`404`). It returns this server's log, newest first:
+`{entries: [{id, at, user, action, type, detail, ip}], next_before}`.
+
+Query string, all optional: `user` (a username), `type` (`power`, `console`,
+`files`, `players`, `users`, `network`, `backups`, `settings`, `other`; any
+other value is `400`), `since` (seconds since the epoch, inclusive), `until`
+(exclusive), `limit` (default 100, at most 500) and `before`. For the next,
+older page pass the previous answer's `next_before` as `before`; it is `null`
+on the last page. A `user` nobody has that name gives an empty list (after the
+permission check). The screen's "Today, 24h, 7d, 30d" ranges are `since`
+values the page works out itself.
+
+- **Read only.** There is no route to add or change an entry, and the
+  database refuses any `UPDATE` or `DELETE` on the log (triggers), so the log
+  is append-only for the panel itself too.
+- **What belongs to a server.** Entries written for one server carry its id
+  (power, console, files, players, members and invitations, ports, settings,
+  startup). Sign-ins, account changes and password resets belong to no server
+  and are not listed. **Entries from before this version have no server id and
+  are not listed**; they stay in the database.
+- **Who sees what.** The host administrator and the server's owner see
+  everything. A subuser with `activity.read` sees no IP addresses (`ip` is
+  `null`) and no `detail` on the `users` type (invited email addresses, who was
+  given which permissions). This is stricter than the design, which shows
+  addresses to everyone; change `exosphere-store/src/activity.rs` if you
+  disagree.
+- **Detail.** Short and about the target: the path for files, `port/proto` for
+  ports, the email for an invitation. Console commands are recorded as
+  "a command was sent", never the command itself (it can hold secrets).
+- Deleting a server keeps its entries; the delete is the last one.
+
 ## Players
 
 Java servers have `whitelist`, `ops`, `banned_players`, `banned_ips`; Bedrock

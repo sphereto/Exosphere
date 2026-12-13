@@ -303,13 +303,7 @@ impl Store {
         )?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
-        self.audit(
-            Some(inviter.id),
-            "invite_sent",
-            &format!("{} -> {email}", s.id),
-            "",
-            now,
-        )?;
+        self.audit_server(Some(inviter.id), &s.id, "invite_sent", email, "", now)?;
         Ok(InviteCreated {
             id,
             token,
@@ -389,10 +383,11 @@ impl Store {
         if n == 0 {
             return Err(ServerError::NotFound);
         }
-        self.audit(
+        self.audit_server(
             Some(actor),
+            server,
             "invite_revoked",
-            &format!("{server}: invite {invite}"),
+            &format!("invite {invite}"),
             "",
             now,
         )?;
@@ -521,10 +516,11 @@ impl Store {
         }
         tx.commit()?;
 
-        self.audit(
+        self.audit_server(
             Some(user_id),
+            &inv.server.id,
             "invite_accepted",
-            &format!("{} as {username}", inv.server.id),
+            username,
             "",
             now,
         )?;

@@ -3,6 +3,7 @@
 //! `exosphere-auth`. Every function takes the current time as an argument so
 //! expiry and lockout rules can be tested without waiting.
 
+mod activity;
 mod allocations;
 mod auth;
 mod invites;
@@ -10,6 +11,11 @@ mod servers;
 mod startup;
 mod store;
 
+pub use activity::{
+    category as activity_category, category_names as activity_categories, ActivityEntry,
+    ActivityFilter, ActivityPage, DEFAULT_PAGE as ACTIVITY_DEFAULT_PAGE,
+    MAX_PAGE as ACTIVITY_MAX_PAGE,
+};
 pub use allocations::{Allocation, MAX_ALLOCATIONS};
 pub use auth::{
     AdminError, Auth, AuthConfig, EnrollStart, LoginError, LoginOutcome, ResetError, SessionError,

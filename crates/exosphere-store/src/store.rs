@@ -52,6 +52,8 @@ pub struct AuditEntry {
     pub action: String,
     pub detail: String,
     pub ip: String,
+    /// The server this entry belongs to, when it belongs to one.
+    pub server_id: Option<String>,
 }
 
 /// One migration per entry. Never edit an old one: add a new one.
@@ -177,6 +179,17 @@ CREATE TABLE allocations (
 );
 CREATE INDEX allocations_server ON allocations(server_id);
 CREATE UNIQUE INDEX allocations_one_primary ON allocations(server_id) WHERE is_primary = 1;
+",
+    "
+-- Entries that belong to one server carry its id, so the Activity screen can
+-- list them. Entries written before this version have none and are not shown there.
+ALTER TABLE audit ADD COLUMN server_id TEXT;
+CREATE INDEX audit_server ON audit(server_id, id);
+-- The log is append-only: nothing in the panel updates or deletes a row.
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit
+BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
+CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit
+BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 ",
 ];
 
@@ -555,10 +568,30 @@ impl Store {
         Ok(())
     }
 
+    /// Like [`Store::audit`], for an entry that belongs to one server (it then
+    /// shows on that server's Activity screen). Keep `detail` to what the
+    /// screen should show next to the action; the server is already recorded.
+    pub fn audit_server(
+        &self,
+        user_id: Option<UserId>,
+        server: &str,
+        action: &str,
+        detail: &str,
+        ip: &str,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO audit (at, user_id, action, detail, ip, server_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![now as i64, user_id, action, detail, ip, server],
+        )?;
+        Ok(())
+    }
+
     /// Newest first.
     pub fn recent_audit(&self, limit: usize) -> Result<Vec<AuditEntry>, StoreError> {
         let mut st = self.conn.prepare(
-            "SELECT at, user_id, action, detail, ip FROM audit ORDER BY id DESC LIMIT ?1",
+            "SELECT at, user_id, action, detail, ip, server_id FROM audit ORDER BY id DESC LIMIT ?1",
         )?;
         let rows = st.query_map(params![limit as i64], |r| {
             Ok(AuditEntry {
@@ -567,6 +600,7 @@ impl Store {
                 action: r.get(2)?,
                 detail: r.get(3)?,
                 ip: r.get(4)?,
+                server_id: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

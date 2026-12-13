@@ -83,7 +83,7 @@ pub(crate) async fn power(
         let (server, _) = a.store().require(me, &sid, needed)?;
         let launch = a.store().launch_config(&sid)?;
         a.store()
-            .audit(Some(me), &format!("power_{action}"), &sid, &ip, now)
+            .audit_server(Some(me), &sid, &format!("power_{action}"), "", &ip, now)
             .map_err(exosphere_store::ServerError::Store)?;
         Ok((server, launch))
     })

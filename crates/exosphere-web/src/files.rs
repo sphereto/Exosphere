@@ -114,13 +114,16 @@ pub(crate) async fn authorize(
 async fn audit(
     st: &AppState,
     me: UserId,
+    server: &str,
     action: &'static str,
     detail: String,
     ip: String,
 ) -> Result<(), ApiError> {
     let detail: String = detail.chars().take(300).collect();
+    let server = server.to_string();
     with_auth(st, move |a, now| {
-        a.store().audit(Some(me), action, &detail, &ip, now)
+        a.store()
+            .audit_server(Some(me), &server, action, &detail, &ip, now)
     })
     .await?
     .map_err(|e| ApiError::internal(&e))
@@ -237,8 +240,9 @@ pub(crate) async fn write(
     audit(
         &st,
         me,
+        &id,
         "file_write",
-        format!("{id}:{}", q.path),
+        q.path.clone(),
         client_ip(&st, &headers, peer),
     )
     .await?;
@@ -280,8 +284,9 @@ pub(crate) async fn mkdir(
     audit(
         &st,
         me,
+        &id,
         "file_mkdir",
-        format!("{id}:{}", b.path),
+        b.path.clone(),
         client_ip(&st, &headers, peer),
     )
     .await?;
@@ -303,8 +308,9 @@ pub(crate) async fn rename(
     audit(
         &st,
         me,
+        &id,
         "file_rename",
-        format!("{id}:{} -> {}", b.from, b.to),
+        format!("{} -> {}", b.from, b.to),
         client_ip(&st, &headers, peer),
     )
     .await?;
@@ -326,8 +332,9 @@ pub(crate) async fn delete(
     audit(
         &st,
         me,
+        &id,
         "file_delete",
-        format!("{id}:{}", b.path),
+        b.path.clone(),
         client_ip(&st, &headers, peer),
     )
     .await?;
@@ -351,8 +358,9 @@ pub(crate) async fn extract(
     audit(
         &st,
         me,
+        &id,
         "file_extract",
-        format!("{id}:{} -> {}", b.path, b.dest),
+        format!("{} -> {}", b.path, b.dest),
         client_ip(&st, &headers, peer),
     )
     .await?;

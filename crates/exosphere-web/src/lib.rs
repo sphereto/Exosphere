@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod account_mail;
+mod activity;
 mod console;
 mod files;
 mod mail;
@@ -217,6 +218,7 @@ fn build(st: AppState) -> Router {
         .route("/api/servers/{id}/files/delete", post(files::delete))
         .route("/api/servers/{id}/files/extract", post(files::extract))
         .route("/api/servers/{id}/allocations", get(network::list))
+        .route("/api/servers/{id}/activity", get(activity::list))
         .route("/api/servers/{id}/players", get(players::get))
         .route("/api/servers/{id}/players/add", post(players::add))
         .route("/api/servers/{id}/players/remove", post(players::remove))

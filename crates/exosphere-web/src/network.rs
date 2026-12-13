@@ -162,10 +162,11 @@ pub(crate) async fn add(
         // Undo the record so the list never shows a port that is not open.
         let (server, proto) = (id.clone(), made.proto);
         let undone = with_auth(&st, move |a, now| {
-            let _ = a.store().audit(
+            let _ = a.store().audit_server(
                 Some(me),
+                &server,
                 "allocation_open_failed",
-                &format!("{server} {port}/{proto}"),
+                &format!("{port}/{proto}"),
                 "host",
                 now,
             );

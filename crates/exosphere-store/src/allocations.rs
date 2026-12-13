@@ -164,10 +164,11 @@ impl Store {
                 now as i64
             ],
         )?;
-        self.audit(
+        self.audit_server(
             Some(actor),
+            server,
             "allocation_added",
-            &format!("{server} {port}/{}", proto_text(proto)),
+            &format!("{port}/{}", proto_text(proto)),
             "host",
             now,
         )?;
@@ -197,10 +198,11 @@ impl Store {
             params![server, port as i64, proto_text(proto)],
         )?;
         tx.commit()?;
-        self.audit(
+        self.audit_server(
             Some(actor),
+            server,
             "allocation_primary",
-            &format!("{server} {port}/{}", proto_text(proto)),
+            &format!("{port}/{}", proto_text(proto)),
             "host",
             now,
         )?;
@@ -240,10 +242,11 @@ impl Store {
             "DELETE FROM allocations WHERE server_id = ?1 AND port = ?2 AND proto = ?3",
             params![server, port as i64, proto_text(proto)],
         )?;
-        self.audit(
+        self.audit_server(
             Some(actor),
+            server,
             "allocation_removed",
-            &format!("{server} {port}/{}", proto_text(proto)),
+            &format!("{port}/{}", proto_text(proto)),
             "host",
             now,
         )?;

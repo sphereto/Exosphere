@@ -336,7 +336,7 @@ async fn command(
     let (sid, ipc) = (server.to_string(), ip.to_string());
     let _ = with_auth(st, move |a, now| {
         a.store()
-            .audit(Some(me), "console_command", &sid, &ipc, now)
+            .audit_server(Some(me), &sid, "console_command", "", &ipc, now)
     })
     .await;
     match p.send_line(&text).await {

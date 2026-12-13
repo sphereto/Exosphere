@@ -110,7 +110,7 @@ pub(crate) async fn set(
         a.store_mut()
             .set_startup(me, &id, b.runtime.as_deref(), &b.command)?;
         a.store()
-            .audit(Some(me), "startup_changed", &id, &ip, now)
+            .audit_server(Some(me), &id, "startup_changed", "", &ip, now)
             .map_err(ServerError::Store)
     })
     .await?

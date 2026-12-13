@@ -287,6 +287,9 @@ fn deleting_a_server_frees_its_ports_and_changes_are_audited() {
         assert!(log.iter().any(|e| e.action == action), "{action}");
     }
     let added = log.iter().find(|e| e.action == "allocation_added").unwrap();
-    assert_eq!(added.detail, "other 25565/tcp");
+    assert_eq!(
+        (added.detail.as_str(), added.server_id.as_deref()),
+        ("25565/tcp", Some("other"))
+    );
     assert_eq!(added.user_id, Some(admin));
 }

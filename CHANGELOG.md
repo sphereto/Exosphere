@@ -82,6 +82,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`--ports`), each pair belongs to one server, at most 5 per server. The
   record and the firewall rule are changed in an order that never leaves a
   port open without a record, and deleting a server closes its rules first.
+- Activity route (step 3): `GET /api/servers/{id}/activity` (`activity.read`)
+  lists a server's log newest first, with filters (user, type, time range) and
+  paging. The `audit` table gains a `server_id` column; entries written before
+  this version have none and are not listed. The log is now append-only
+  (database triggers refuse update and delete). Subusers see no IP addresses
+  and no detail on membership entries; the owner and host administrator see
+  everything.
 - Agent: `OpenFirewallPort` and `CloseFirewallPort` now work through a
   `Firewall` backend. The Windows backend (`netsh advfirewall`) is
   **unverified**; other platforms report `Unsupported`. The web service now

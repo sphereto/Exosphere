@@ -337,7 +337,7 @@ impl Store {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![id.as_str(), name, kind.as_str(), owner, limits.memory_mib as i64, limits.cpu_cores as i64, limits.disk_gib as i64, now as i64],
         )?;
-        self.audit(Some(actor), "server_created", id.as_str(), "host", now)?;
+        self.audit_server(Some(actor), id.as_str(), "server_created", "", "host", now)?;
         Ok(self.server_row(id.as_str())?.expect("just inserted"))
     }
 
@@ -364,10 +364,11 @@ impl Store {
             params![server, new_owner],
         )?;
         tx.commit()?;
-        self.audit(
+        self.audit_server(
             Some(actor),
+            server,
             "server_owner_assigned",
-            &format!("{server} -> user {new_owner}"),
+            &format!("user {new_owner}"),
             "host",
             now,
         )?;
@@ -394,7 +395,14 @@ impl Store {
                 limits.disk_gib as i64
             ],
         )?;
-        self.audit(Some(actor), "server_limits_changed", server, "host", now)?;
+        self.audit_server(
+            Some(actor),
+            server,
+            "server_limits_changed",
+            "",
+            "host",
+            now,
+        )?;
         Ok(())
     }
 
@@ -413,7 +421,7 @@ impl Store {
         if n == 0 {
             return Err(ServerError::NotFound);
         }
-        self.audit(Some(actor), "server_deleted", server, "host", now)?;
+        self.audit_server(Some(actor), server, "server_deleted", "", "host", now)?;
         Ok(())
     }
 
@@ -448,9 +456,9 @@ impl Store {
             "UPDATE servers SET name = ?2, description = COALESCE(?3, description) WHERE id = ?1",
             params![server, name, description],
         )?;
-        self.audit(Some(actor), "server_renamed", server, "", now)?;
+        self.audit_server(Some(actor), server, "server_renamed", "", "", now)?;
         if description.is_some() {
-            self.audit(Some(actor), "server_description", server, "", now)?;
+            self.audit_server(Some(actor), server, "server_description", "", "", now)?;
         }
         Ok(())
     }
@@ -520,14 +528,11 @@ impl Store {
              ON CONFLICT (server_id, user_id) DO UPDATE SET permissions = excluded.permissions",
             params![server, target.id, join_permissions(&permissions), actor, now as i64],
         )?;
-        self.audit(
+        self.audit_server(
             Some(actor),
+            server,
             "member_set",
-            &format!(
-                "{server}: {} = {}",
-                target.username,
-                join_permissions(&permissions)
-            ),
+            &format!("{} = {}", target.username, join_permissions(&permissions)),
             "",
             now,
         )?;
@@ -560,10 +565,11 @@ impl Store {
         if n == 0 {
             return Err(ServerError::NotFound);
         }
-        self.audit(
+        self.audit_server(
             Some(actor),
+            server,
             "member_removed",
-            &format!("{server}: user {user}"),
+            &format!("user {user}"),
             "",
             now,
         )?;

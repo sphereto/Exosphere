@@ -74,7 +74,7 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
   accounts (agent `StartProcess` and the other commands), NTFS quotas,
   domain/ACME and built-in TLS, the backups, schedules, metrics and other
   server routes, the production UI. Power, console, Startup, Files, Players,
-  Settings and Network routes exist but run servers under the panel's own
+  Settings, Network and Activity routes exist but run servers under the panel's own
   account for now: see `docs/API.md`. Firewall rules for allocated ports are
   written but unverified on Windows.
 

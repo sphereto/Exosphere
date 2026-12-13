@@ -343,8 +343,9 @@ pub(crate) async fn add(
     audit(
         &st,
         me,
+        &id,
         "players_add",
-        format!("{id}:{}:{}", b.list, b.name),
+        format!("{}:{}", b.list, b.name),
         client_ip(&st, &headers, peer),
     )
     .await?;
@@ -376,8 +377,9 @@ pub(crate) async fn remove(
     audit(
         &st,
         me,
+        &id,
         "players_remove",
-        format!("{id}:{}:{}", b.list, b.name),
+        format!("{}:{}", b.list, b.name),
         client_ip(&st, &headers, peer),
     )
     .await?;
@@ -387,13 +389,16 @@ pub(crate) async fn remove(
 async fn audit(
     st: &AppState,
     me: exosphere_store::UserId,
+    server: &str,
     action: &'static str,
     detail: String,
     ip: String,
 ) -> Result<(), ApiError> {
     let detail: String = detail.chars().take(300).collect();
+    let server = server.to_string();
     with_auth(st, move |a, now| {
-        a.store().audit(Some(me), action, &detail, &ip, now)
+        a.store()
+            .audit_server(Some(me), &server, action, &detail, &ip, now)
     })
     .await?
     .map_err(|e| ApiError::internal(&e))

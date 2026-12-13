@@ -60,7 +60,7 @@ pub(crate) async fn reinstall(
     with_auth(&st, move |a, now| {
         a.store().require(me, &sid, Permission::SettingsReinstall)?;
         a.store()
-            .audit(Some(me), "server_reinstall", &sid, &audit_ip, now)
+            .audit_server(Some(me), &sid, "server_reinstall", "", &audit_ip, now)
             .map_err(exosphere_store::ServerError::Store)
     })
     .await?
@@ -121,7 +121,7 @@ pub(crate) async fn reinstall(
             "server_reinstall_failed"
         };
         let _ = with_auth(&st, move |a, now| {
-            let _ = a.store().audit(Some(me), action, &id, &ip, now);
+            let _ = a.store().audit_server(Some(me), &id, action, "", &ip, now);
         })
         .await;
     });
