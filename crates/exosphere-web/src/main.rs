@@ -7,10 +7,15 @@
 //!     [--host panel.example.com]... [--secure-cookies] [--trust-forwarded-for] \
 //!     [--memory-mib N --cpu-cores N --disk-gib N [--reserved-mib N]] \
 //!     [--data-dir C:\exo\servers [--java C:\java21\bin\java.exe] [--jar server.jar]] \
-//!     [--ports "25565-25599, 19132"]
+//!     [--backups-dir C:\exo\backups] [--ports "25565-25599, 19132"] \
+//!     [--utc-offset +08:00]
 //!
 //! `--data-dir` turns on running servers: each gets a folder there. INTERIM:
 //! servers then run under the panel's own account (see docs/AGENT.md).
+//! `--utc-offset` is the time zone schedules are written in (default UTC;
+//! `+08:00` for Manila). It is fixed: change it when the clocks change.
+//! Backups go to `--backups-dir`, default a `backups` folder next to
+//! `--data-dir`. It must not be inside the servers folder.
 //! The `--memory-mib` line tells the panel how much of this PC it may hand out
 //! to servers (`--reserved-mib` is kept back for Windows, default 4096).
 //! Without it, servers cannot be created.
@@ -47,6 +52,7 @@ fn parse_args() -> Result<Args, String> {
     let mut cfg = WebConfig::default();
     let (mut mem, mut cpu, mut disk, mut reserved) = (None, None, None, 4096u64);
     let (mut data_dir, mut java, mut jar) = (None::<PathBuf>, None::<PathBuf>, None::<String>);
+    let mut backups_dir = None::<PathBuf>;
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -63,6 +69,11 @@ fn parse_args() -> Result<Args, String> {
             "--disk-gib" => disk = Some(value()?.parse::<u64>().map_err(|_| "bad --disk-gib")?),
             "--reserved-mib" => reserved = value()?.parse().map_err(|_| "bad --reserved-mib")?,
             "--data-dir" => data_dir = Some(PathBuf::from(value()?)),
+            "--backups-dir" => backups_dir = Some(PathBuf::from(value()?)),
+            "--utc-offset" => {
+                cfg.schedule_utc_offset_minutes = exosphere_web::parse_utc_offset(&value()?)
+                    .ok_or("bad --utc-offset (write it like +08:00, -05:30 or Z)")?
+            }
             "--java" => java = Some(PathBuf::from(value()?)),
             "--jar" => jar = Some(value()?),
             "--ports" => {
@@ -75,13 +86,16 @@ fn parse_args() -> Result<Args, String> {
         Some(dir) => {
             let mut rt = RuntimeConfig::new(dir);
             rt.java = java;
+            if let Some(b) = backups_dir.take() {
+                rt.backups_root = b;
+            }
             if let Some(j) = jar {
                 rt.jar = j;
             }
             cfg.runtime = Some(rt);
         }
-        None if java.is_some() || jar.is_some() => {
-            return Err("--java and --jar need --data-dir".into())
+        None if java.is_some() || jar.is_some() || backups_dir.is_some() => {
+            return Err("--java, --jar and --backups-dir need --data-dir".into())
         }
         None => {}
     }
@@ -172,6 +186,9 @@ async fn run() -> Result<(), String> {
         eprintln!("no administrator yet: POST /api/setup on the admin door to create one");
     }
 
+    if args.cfg.runtime.is_some() {
+        tokio::spawn(exosphere_web::run_schedules(shared.clone()));
+    }
     let public_app =
         public_router(shared.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let admin_app =

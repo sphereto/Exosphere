@@ -1,0 +1,22 @@
+[package]
+name = "exosphere-backups"
+description = "Exosphere Panel: zip backups of one server's folder with SHA-256 checksums, quotas and all-or-nothing restore (no HTTP, no database)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+exosphere-core = { path = "../exosphere-core" }
+exosphere-files = { path = "../exosphere-files" }
+getrandom = "0.3.4"
+sha2 = "0.10.9"
+thiserror = "2"
+# Same pure-Rust deflate set-up as exosphere-files: no bzip2/zstd/lzma C code,
+# no encryption. `zip`'s `deflate-flate2` leaves flate2 without a backend, so
+# one is chosen here too (this crate does not call flate2 itself).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+tempfile = "3"

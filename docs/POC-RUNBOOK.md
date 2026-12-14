@@ -241,6 +241,29 @@ Remove the test rules afterwards:
 Remove-NetFirewallRule -DisplayName "exo-test java","exo-test bedrock","exo-test https"
 ```
 
+## 10. Panel features that touch Windows (not part of the original proof of concept)
+
+These were written on Linux and have not been run on Windows. Start the panel
+with `--data-dir`, `--backups-dir`, `--ports` and `--utc-offset +08:00` (your
+own offset), and sign in.
+
+1. **Firewall rule.** As the host administrator add an allocation (admin door,
+   `POST /api/admin/servers/{id}/allocations`). Expected: a rule named like
+   `exosphere-survival-25565-tcp` in Windows Defender Firewall. Remove the
+   allocation: the rule goes. Delete a server that has one: its rules go first.
+2. **Backup and restore.** Make a backup of a server with a world, change a
+   file, stop the server and restore. Expected: the file is back, and the
+   server then starts and can read and write its files. Also restore while a
+   file in the folder is open in another program: expected a clear failure and
+   the folder untouched, not a half-restored folder.
+3. **Backup of a running server** completes (open files are read, not locked
+   out) and the zip opens in Windows Explorer.
+4. **Schedules.** Create `* * * * *` with a backup task: expected a backup named
+   "Scheduled backup" within two minutes. Create one at a clock time a few
+   minutes ahead in your own time zone: expected it fires then (this checks
+   `--utc-offset`). Stop the panel during a wait task and start it again:
+   expected the schedule shows `interrupted` and nothing is caught up.
+
 ## Results table
 
 | Check | Pass / fail | Notes |
@@ -254,6 +277,10 @@ Remove-NetFirewallRule -DisplayName "exo-test java","exo-test bedrock","exo-test
 | 7 Account folder isolation + admin port reachable? | | |
 | 8 Junction refused (CI) | | |
 | 9 CGNAT? Java / Bedrock reachable from mobile data | | |
+| 10a Firewall rule added and removed | | |
+| 10b Backup restore, including with an open file | | |
+| 10c Backup of a running server | | |
+| 10d Schedules fire at the right local time | | |
 
 Not covered here because the agent does not exist yet: running a server as its
 own account, NTFS disk quotas, panel restarts not stopping servers.

@@ -326,6 +326,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "exosphere-backups"
+version = "0.1.0"
+dependencies = [
+ "exosphere-core",
+ "exosphere-files",
+ "flate2",
+ "getrandom 0.3.4",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
 name = "exosphere-core"
 version = "0.1.0"
 dependencies = [
@@ -380,12 +394,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "exosphere-schedules"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "exosphere-store"
 version = "0.1.0"
 dependencies = [
  "exosphere-auth",
  "exosphere-core",
+ "exosphere-schedules",
  "rusqlite",
+ "serde_json",
  "tempfile",
  "thiserror",
 ]
@@ -409,10 +434,12 @@ dependencies = [
  "axum",
  "exosphere-agent",
  "exosphere-auth",
+ "exosphere-backups",
  "exosphere-core",
  "exosphere-files",
  "exosphere-mail",
  "exosphere-players",
+ "exosphere-schedules",
  "exosphere-store",
  "exosphere-supervisor",
  "futures-util",

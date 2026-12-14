@@ -33,9 +33,7 @@ fn run_err(e: RunError) -> ApiError {
         RunError::AlreadyRunning => {
             ApiError::new(StatusCode::CONFLICT, "the server is already running")
         }
-        RunError::Reinstalling => {
-            ApiError::new(StatusCode::CONFLICT, "the server is being reinstalled")
-        }
+        RunError::Busy(job) => ApiError::new(StatusCode::CONFLICT, job.describe()),
         RunError::Spawn(e) => {
             eprintln!("could not start a server process: {e}");
             ApiError::new(
@@ -149,7 +147,7 @@ async fn restart(
         let why = match e {
             RunError::NotStartable(why) => why,
             RunError::AlreadyRunning => "it is already running again".into(),
-            RunError::Reinstalling => "it is being reinstalled".into(),
+            RunError::Busy(job) => job.describe().into(),
             RunError::Spawn(_) => "the process did not start".into(),
         };
         old.console()

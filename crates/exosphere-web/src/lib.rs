@@ -18,6 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod account_mail;
 mod activity;
+mod backups;
 mod console;
 mod files;
 mod mail;
@@ -25,10 +26,14 @@ mod network;
 mod players;
 mod power;
 mod runtime;
+mod schedule_runner;
+mod schedules;
 mod settings;
 mod startup;
 
 pub use runtime::RuntimeConfig;
+pub use schedule_runner::{run_schedules, schedule_tick};
+pub use schedules::parse_utc_offset;
 
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State};
@@ -75,6 +80,10 @@ pub struct WebConfig {
     /// The ports servers may use (`--ports`). Empty: no port can be allocated.
     /// The agent applies the same list again before touching the firewall.
     pub ports: PortPolicy,
+    /// The host's time zone as minutes east of UTC (`--utc-offset`): the
+    /// times in a schedule's cron expression are read in it. Fixed, with no
+    /// daylight-saving handling. Default 0 (UTC).
+    pub schedule_utc_offset_minutes: i32,
 }
 
 pub struct Shared {
@@ -85,6 +94,7 @@ pub struct Shared {
     /// `None` when no runtime is configured.
     agent: Option<Arc<dyn AgentLink>>,
     registry: runtime::Registry,
+    sched: schedule_runner::State,
     /// One player-list edit at a time (each is read, change, write).
     players_lock: tokio::sync::Mutex<()>,
     cfg: WebConfig,
@@ -136,6 +146,7 @@ pub fn shared_with_agent(
         mailer,
         agent,
         registry: runtime::Registry::default(),
+        sched: schedule_runner::State::default(),
         players_lock: tokio::sync::Mutex::new(()),
         cfg,
     })
@@ -218,6 +229,38 @@ fn build(st: AppState) -> Router {
         .route("/api/servers/{id}/files/delete", post(files::delete))
         .route("/api/servers/{id}/files/extract", post(files::extract))
         .route("/api/servers/{id}/allocations", get(network::list))
+        .route(
+            "/api/servers/{id}/schedules",
+            get(schedules::list).post(schedules::create),
+        )
+        .route(
+            "/api/servers/{id}/schedules/{schedule}",
+            post(schedules::update),
+        )
+        .route(
+            "/api/servers/{id}/schedules/{schedule}/delete",
+            post(schedules::delete),
+        )
+        .route(
+            "/api/servers/{id}/backups",
+            get(backups::list).post(backups::create),
+        )
+        .route(
+            "/api/servers/{id}/backups/{backup}/download",
+            get(backups::download),
+        )
+        .route(
+            "/api/servers/{id}/backups/{backup}/lock",
+            post(backups::lock),
+        )
+        .route(
+            "/api/servers/{id}/backups/{backup}/delete",
+            post(backups::delete),
+        )
+        .route(
+            "/api/servers/{id}/backups/{backup}/restore",
+            post(backups::restore),
+        )
         .route("/api/servers/{id}/activity", get(activity::list))
         .route("/api/servers/{id}/players", get(players::get))
         .route("/api/servers/{id}/players/add", post(players::add))
@@ -1335,6 +1378,7 @@ async fn admin_server_delete(
     })
     .await?
     .map_err(server_err)?;
+    st.shared.sched.changed();
     // A deleted server must not keep running. Its folder is left in place:
     // removing folders and accounts is a later agent command.
     if let Some(p) = st.shared.registry.remove(&id) {

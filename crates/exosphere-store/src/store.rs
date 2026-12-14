@@ -191,6 +191,38 @@ BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit
 BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 ",
+    "
+-- What people called their backups (the files themselves live on disk).
+CREATE TABLE backup_names (
+    server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    backup_id  TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    created_by INTEGER,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (server_id, backup_id)
+);
+",
+    "
+-- Scheduled tasks. `tasks` is JSON (see exosphere-schedules). last_status is
+-- '' (never run), 'running', 'ok', 'failed' or 'interrupted' (the panel
+-- stopped while it ran).
+CREATE TABLE schedules (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id        TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    name             TEXT NOT NULL,
+    cron             TEXT NOT NULL,
+    enabled          INTEGER NOT NULL DEFAULT 1,
+    only_when_online INTEGER NOT NULL DEFAULT 0,
+    tasks            TEXT NOT NULL,
+    created_by       INTEGER,
+    created_at       INTEGER NOT NULL,
+    updated_at       INTEGER NOT NULL,
+    last_run         INTEGER,
+    last_status      TEXT NOT NULL DEFAULT '',
+    last_error       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX schedules_server ON schedules(server_id);
+",
 ];
 
 pub struct Store {

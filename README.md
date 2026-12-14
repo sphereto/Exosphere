@@ -10,7 +10,10 @@ needs the official AGPL text added (see the note in `NOTICE`).
 
 ## Status
 
-This repository holds the **step 1 proof of concept**, not the panel yet.
+This repository holds the panel's backend, built up in steps: sign-in and
+permissions, servers, power and console, files, players, settings, network,
+activity, backups and schedules. There is no production UI yet, and the Windows
+runtime has not been verified (see below).
 
 | Crate | What it is |
 | --- | --- |
@@ -22,6 +25,8 @@ This repository holds the **step 1 proof of concept**, not the panel yet.
 | `exosphere-agent` | The elevated-agent protocol: `AgentLink`, a `LocalAgent` that creates server folders, and a recording test double. Everything else returns Unsupported for now (`docs/AGENT.md`) |
 | `exosphere-files` | Safe file operations inside one server's folder: list, read, atomic write, rename, delete, zip extraction; links and junctions refused (`docs/FILES.md`) |
 | `exosphere-players` | Reads and edits Minecraft player-list files (Java whitelist, ops, bans; Bedrock allowlist, permissions) (`docs/PLAYERS.md`) |
+| `exosphere-backups` | Zip backups of one server's folder with checksums, quotas, lock and all-or-nothing restore (`docs/BACKUPS.md`) |
+| `exosphere-schedules` | Cron, the schedule and task model, and a deterministic runner driven by the clock the caller passes (`docs/SCHEDULES.md`) |
 | `exosphere-poc` | Runs one server and streams its console over a WebSocket, checking permissions on every message |
 
 ## Getting started (install and usage)
@@ -72,9 +77,9 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
   Windows machine yet.
 - **Not built yet:** the elevated agent that creates per-server Windows
   accounts (agent `StartProcess` and the other commands), NTFS quotas,
-  domain/ACME and built-in TLS, the backups, schedules, metrics and other
+  domain/ACME and built-in TLS, metrics and other
   server routes, the production UI. Power, console, Startup, Files, Players,
-  Settings, Network and Activity routes exist but run servers under the panel's own
+  Settings, Network, Activity, Backups and Schedules routes exist but run servers under the panel's own
   account for now: see `docs/API.md`. Firewall rules for allocated ports are
   written but unverified on Windows.
 

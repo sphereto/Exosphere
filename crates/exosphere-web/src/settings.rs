@@ -13,7 +13,6 @@
 //! or template yet; those arrive with the server templates.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -23,19 +22,8 @@ use exosphere_core::perm::Permission;
 use exosphere_supervisor::Stream;
 use serde_json::json;
 
-use crate::{client_ip, ok, require_session, server_err, with_auth, ApiError, AppState, Shared};
-
-/// Clears the "being reinstalled" mark when the task ends, however it ends.
-struct Marked {
-    shared: Arc<Shared>,
-    server: String,
-}
-
-impl Drop for Marked {
-    fn drop(&mut self) {
-        self.shared.registry.end_reinstall(&self.server);
-    }
-}
+use crate::runtime::{begin_job, Job};
+use crate::{client_ip, ok, require_session, server_err, with_auth, ApiError, AppState};
 
 /// `POST /api/servers/{id}/reinstall` (`settings.reinstall`, CSRF).
 ///
@@ -73,16 +61,8 @@ pub(crate) async fn reinstall(
         )
     })?;
     let server_id = ServerId::new(&id).map_err(|e| ApiError::internal(&e))?;
-    let current = st.shared.registry.begin_reinstall(&id).map_err(|()| {
-        ApiError::new(
-            StatusCode::CONFLICT,
-            "the server is already being reinstalled",
-        )
-    })?;
-    let mark = Marked {
-        shared: st.shared.clone(),
-        server: id.clone(),
-    };
+    let (mark, current) = begin_job(&st.shared, &id, Job::Reinstall)
+        .map_err(|busy| ApiError::new(StatusCode::CONFLICT, busy.describe()))?;
 
     tokio::spawn(async move {
         let _mark = mark;

@@ -89,6 +89,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (database triggers refuse update and delete). Subusers see no IP addresses
   and no detail on membership entries; the owner and host administrator see
   everything.
+- `exosphere-backups` (from the T4 thread): zip backups of one server's
+  folder with SHA-256 checksums, count and size quotas, lock and delete, and
+  all-or-nothing restore through a staging folder. See `docs/BACKUPS.md`.
+- `exosphere-schedules` (from the T5 thread): five-field cron with next-fire
+  times for a fixed UTC offset, the schedule and task model with validation,
+  and a deterministic runner driven by `poll(now)`. See `docs/SCHEDULES.md`.
+- Backups routes (step 3): list, make, download, lock, delete and restore
+  (`backups.read|create|delete|restore`, audited), at most one job per server,
+  restore only with the server stopped and never startable meanwhile. Backups
+  live in `--backups-dir` (default next to `--data-dir`); their names are in a
+  new `backup_names` table. Quota is 10 backups and 10 GiB per server for now.
+- Schedules routes and runner (step 3): list, create, change and delete
+  (`schedules.read|manage`, 20 per server, audited) in a new `schedules` table;
+  a background runner (one scheduler per server) sends commands, starts and
+  stops servers and makes backups, and records each schedule's last run. The
+  time zone is `--utc-offset` (default UTC). Whoever adds a task needs the
+  permission that doing it by hand needs. The Activity screen gains a
+  `schedules` type.
 - Agent: `OpenFirewallPort` and `CloseFirewallPort` now work through a
   `Firewall` backend. The Windows backend (`netsh advfirewall`) is
   **unverified**; other platforms report `Unsupported`. The web service now

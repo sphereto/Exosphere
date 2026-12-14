@@ -257,6 +257,7 @@ fn every_category_filter_agrees_with_the_category_function() {
         "server_owner_assigned",
         "allocation_added",
         "backup_created",
+        "schedule_updated",
         "server_renamed",
         "server_reinstall_done",
         "startup_changed",

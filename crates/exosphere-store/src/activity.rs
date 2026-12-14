@@ -49,6 +49,7 @@ const CATEGORIES: &[(&str, &[Rule])] = &[
     ),
     ("network", &[Prefix("allocation_")]),
     ("backups", &[Prefix("backup_")]),
+    ("schedules", &[Prefix("schedule_")]),
     (
         "settings",
         &[

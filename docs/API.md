@@ -265,7 +265,7 @@ server's owner cannot. The public door does not have those routes.
 `{entries: [{id, at, user, action, type, detail, ip}], next_before}`.
 
 Query string, all optional: `user` (a username), `type` (`power`, `console`,
-`files`, `players`, `users`, `network`, `backups`, `settings`, `other`; any
+`files`, `players`, `users`, `network`, `backups`, `schedules`, `settings`, `other`; any
 other value is `400`), `since` (seconds since the epoch, inclusive), `until`
 (exclusive), `limit` (default 100, at most 500) and `before`. For the next,
 older page pass the previous answer's `next_before` as `before`; it is `null`
@@ -291,6 +291,84 @@ values the page works out itself.
   ports, the email for an invitation. Console commands are recorded as
   "a command was sent", never the command itself (it can hold secrets).
 - Deleting a server keeps its entries; the delete is the last one.
+
+## Backups
+
+All under `/api/servers/{id}/backups`; a server nobody may see is `404`.
+Backups are zip files of the server's folder in `backups_root/<server id>`
+(`--backups-dir`, default a `backups` folder next to `--data-dir`), never
+inside the server's own folder. The rules (checksums, quotas, what is skipped)
+are in `docs/BACKUPS.md`.
+
+| Request | Needs | Result |
+| --- | --- | --- |
+| `GET .../backups` | `backups.read` | `{backups: [{id, name, created, size, sha256, locked}], limit: {count, bytes}, used_bytes}`, newest first |
+| `POST .../backups` `{name?}` + CSRF | `backups.create` | `201` with the backup and `skipped: {links, other}`; a name is 1 to 64 characters on one line (default "Backup") |
+| `GET .../backups/{backup}/download` | `backups.read` | the zip, with its checksum in `X-Content-SHA256` |
+| `POST .../backups/{backup}/lock` `{locked}` + CSRF | `backups.delete` | a locked backup cannot be deleted |
+| `POST .../backups/{backup}/delete` + CSRF | `backups.delete` | `409` if locked |
+| `POST .../backups/{backup}/restore` + CSRF | `backups.restore` | replaces the server's files; `{status, files, dirs, bytes}` |
+
+- **One job per server.** Making, locking and deleting take one slot;
+  restoring and reinstalling take it too and also stop the server from
+  starting. A second request meanwhile gets `409` saying what is running.
+- **Restore needs the server stopped** (`409` otherwise). The checksum is
+  checked before anything changes, and the swap is all or nothing: a damaged
+  or failing restore leaves the server's files as they were.
+- **Quota** is 10 backups and 10 GiB per server for now; over it is `409`.
+  Making room is deleting an unlocked backup.
+- **Making a backup of a running server** is allowed, but files change while
+  they are copied, so the copy can be inconsistent. Stop the server, or send
+  `save-all` and `save-off`, for a copy that is sure to be whole.
+- **Names** are kept in the panel's database (the zip files do not hold them).
+- Making and restoring happen within the request, which can take minutes for
+  a large server. Entries on the Activity screen: `backup_created`,
+  `backup_locked`, `backup_unlocked`, `backup_deleted`, `backup_restored` and
+  `backup_restore_failed`, with the backup id as detail.
+- Downloads are not audited. A server's backups are not removed when the
+  server is deleted.
+
+## Schedules
+
+| Request | Needs | Result |
+| --- | --- | --- |
+| `GET .../schedules` | `schedules.read` | `{schedules: [...], limit: 20, utc_offset_minutes}` |
+| `POST .../schedules` + CSRF | `schedules.manage` | `201` with the schedule |
+| `POST .../schedules/{schedule}` + CSRF | `schedules.manage` | replaces its settings and tasks |
+| `POST .../schedules/{schedule}/delete` + CSRF | `schedules.manage` | |
+
+The body of create and update is `{name, cron, enabled?, only_when_online?,
+tasks}`; `enabled` defaults to true. A task is one of
+`{"type":"command","text":"say hi"}`, `{"type":"wait","seconds":300}`,
+`{"type":"power","action":"start|stop|restart|kill"}` or `{"type":"backup"}`.
+A schedule comes back as `{id, name, cron, enabled, status ("active" or
+"paused"), only_when_online, tasks, last_run, last_status, last_error,
+next_run}`. `last_status` is `""` (never run), `running`, `ok`, `failed` or
+`interrupted` (the panel stopped during the run). `next_run` is `null` when
+paused. The cron dialect and every limit are in `docs/SCHEDULES.md`.
+
+- **Time zone.** Cron times are read in the host's time zone, `--utc-offset`
+  (for example `+08:00`; default UTC). It is a fixed offset with no daylight
+  saving: change it when the clocks change.
+- **Who may add a task.** Tasks run later with no one signed in, so adding or
+  changing one needs the permission that doing it by hand needs:
+  `console.send` for a command, `power.start|stop|restart|kill` for a power
+  task, `backups.create` for a backup. Editing checks only tasks that are new
+  or changed, so someone may still pause or rename a schedule. Taking a
+  permission away later does not stop schedules that already exist.
+- **Who sees what.** Anyone with `schedules.read` sees the commands in the
+  tasks. Do not put a secret in a command. The run record, the audit log and
+  errors never contain command text.
+- **Running.** A background runner (started with `--data-dir`) polls once a
+  second. Each server has its own scheduler on its own thread, so a long task
+  holds up only that server. Nothing is caught up after the panel was
+  stopped; a schedule that is more than a minute late is skipped. Start, stop
+  and kill aim at a state: starting a running server is a success. A failed
+  task stops the run and is recorded as `task N failed: <reason>`.
+- **Limits.** 20 schedules per server. Entries on the Activity screen:
+  `schedule_created`, `schedule_updated`, `schedule_deleted` (the name as
+  detail). Backups a schedule makes are named "Scheduled backup" and appear on
+  the Activity screen with no user.
 
 ## Players
 

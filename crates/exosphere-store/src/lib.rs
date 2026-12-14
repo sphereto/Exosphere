@@ -6,7 +6,9 @@
 mod activity;
 mod allocations;
 mod auth;
+mod backups;
 mod invites;
+mod schedules;
 mod servers;
 mod startup;
 mod store;
@@ -21,10 +23,12 @@ pub use auth::{
     AdminError, Auth, AuthConfig, EnrollStart, LoginError, LoginOutcome, ResetError, SessionError,
     SessionInfo, PENDING_SECONDS,
 };
+pub use backups::{clean_backup_name, MAX_BACKUP_NAME};
 pub use invites::{
     AcceptError, Accepted, InviteCreated, InviteOutcome, InvitePreview, PendingInvite,
     ResetRequest, INVITE_TTL, RESET_TTL,
 };
+pub use schedules::{ScheduleDraft, StoredSchedule, MAX_SCHEDULES};
 pub use servers::{Member, Server, ServerError, ServerKind};
 pub use startup::{LaunchConfig, Runtime, RuntimeKind, Startup};
 pub use store::{load_or_create_key, normalize_email, AuditEntry, Store, StoreError, User, UserId};

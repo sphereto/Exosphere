@@ -10,7 +10,7 @@
 //! `startup.write`) runs it as the panel's account, and servers stop when the
 //! panel stops. See docs/AGENT.md and docs/API.md.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,12 +39,24 @@ pub struct RuntimeConfig {
     pub jar: String,
     /// How often an open console re-checks that its user may still watch it.
     pub recheck: Duration,
+    /// Each server's backups go in `backups_root/<server id>`. Must not be
+    /// inside `data_root` (a server's own files must not reach its backups).
+    pub backups_root: PathBuf,
+    /// Backup quota of every server.
+    pub backup_limits: exosphere_backups::BackupLimits,
 }
 
 impl RuntimeConfig {
     pub fn new(data_root: PathBuf) -> Self {
+        // Next to the servers folder, so `.../servers` pairs with `.../backups`.
+        let backups_root = match data_root.parent() {
+            Some(p) => p.join("backups"),
+            None => PathBuf::from("backups"),
+        };
         Self {
             data_root,
+            backups_root,
+            backup_limits: exosphere_backups::BackupLimits::default(),
             java: None,
             jar: "server.jar".into(),
             recheck: Duration::from_secs(2),
@@ -57,8 +69,8 @@ pub(crate) enum RunError {
     /// The server is not startable as configured; the text says why.
     NotStartable(String),
     AlreadyRunning,
-    /// The server's files are being reinstalled; it cannot start meanwhile.
-    Reinstalling,
+    /// A job on the server's files is under way that must finish first.
+    Busy(Job),
     Spawn(std::io::Error),
 }
 
@@ -135,9 +147,63 @@ pub(crate) fn launch_spec(
     }
 }
 
+/// A long piece of work on one server's files. At most one per server at a
+/// time. Reinstalling and restoring replace files, so the server cannot start
+/// meanwhile; making or deleting a backup does not stop it from starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Job {
+    Reinstall,
+    Restore,
+    Backup,
+}
+
+impl Job {
+    /// For the person who was refused.
+    pub fn describe(self) -> &'static str {
+        match self {
+            Job::Reinstall => "the server is being reinstalled",
+            Job::Restore => "a backup is being restored",
+            Job::Backup => "a backup is being made or changed",
+        }
+    }
+
+    fn blocks_start(self) -> bool {
+        !matches!(self, Job::Backup)
+    }
+}
+
+/// Ends the job when dropped, however the task ends.
+pub(crate) struct JobGuard {
+    shared: Arc<crate::Shared>,
+    server: String,
+}
+
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        self.shared.registry.end_job(&self.server);
+    }
+}
+
+/// Marks `server` busy with `job` and hands back its current process, if any.
+/// `Err` names the job already running.
+pub(crate) fn begin_job(
+    shared: &Arc<crate::Shared>,
+    server: &str,
+    job: Job,
+) -> Result<(JobGuard, Option<Arc<ManagedProcess>>), Job> {
+    let current = shared.registry.begin_job(server, job)?;
+    Ok((
+        JobGuard {
+            shared: shared.clone(),
+            server: server.to_string(),
+        },
+        current,
+    ))
+}
+
 /// The newest process of each server. A finished process stays listed so its
-/// console can still be read; starting again replaces it. A server being
-/// reinstalled is marked here too, under the same lock, so a start can never
+/// console can still be read; starting again replaces it. A server with a
+/// job under way is marked here too, under the same lock, so a start can never
 /// slip in between "stop it" and "prepare its folder".
 #[derive(Default)]
 pub(crate) struct Registry {
@@ -147,7 +213,7 @@ pub(crate) struct Registry {
 #[derive(Default)]
 struct Inner {
     map: HashMap<String, Arc<ManagedProcess>>,
-    reinstalling: HashSet<String>,
+    jobs: HashMap<String, Job>,
 }
 
 impl Registry {
@@ -159,7 +225,7 @@ impl Registry {
         self.lock().map.remove(server)
     }
 
-    /// Starts the server unless it is already running or being reinstalled.
+    /// Starts the server unless it is already running or a job forbids it.
     /// The lock is held across the checks and the spawn, so two requests
     /// cannot both start it. Must be called inside the Tokio runtime.
     pub fn start(
@@ -169,8 +235,8 @@ impl Registry {
         launch: Option<&LaunchConfig>,
     ) -> Result<Arc<ManagedProcess>, RunError> {
         let mut inner = self.lock();
-        if inner.reinstalling.contains(&s.id) {
-            return Err(RunError::Reinstalling);
+        if let Some(job) = inner.jobs.get(&s.id).filter(|j| j.blocks_start()) {
+            return Err(RunError::Busy(*job));
         }
         if inner.map.get(&s.id).is_some_and(|p| p.is_running()) {
             return Err(RunError::AlreadyRunning);
@@ -183,20 +249,20 @@ impl Registry {
         Ok(p)
     }
 
-    /// Marks the server as being reinstalled and hands back its current
-    /// process, if any. `Err(())` when a reinstall is already under way. From
-    /// here until [`Registry::end_reinstall`], `start` refuses.
-    #[allow(clippy::result_unit_err)]
-    pub fn begin_reinstall(&self, server: &str) -> Result<Option<Arc<ManagedProcess>>, ()> {
+    /// Marks the server as busy with `job` and hands back its current
+    /// process, if any. `Err` names the job already under way. From here
+    /// until [`Registry::end_job`], `start` refuses if the job forbids it.
+    pub fn begin_job(&self, server: &str, job: Job) -> Result<Option<Arc<ManagedProcess>>, Job> {
         let mut inner = self.lock();
-        if !inner.reinstalling.insert(server.to_string()) {
-            return Err(());
+        if let Some(running) = inner.jobs.get(server) {
+            return Err(*running);
         }
+        inner.jobs.insert(server.to_string(), job);
         Ok(inner.map.get(server).cloned())
     }
 
-    pub fn end_reinstall(&self, server: &str) {
-        self.lock().reinstalling.remove(server);
+    pub fn end_job(&self, server: &str) {
+        self.lock().jobs.remove(server);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -234,23 +300,41 @@ mod tests {
     }
 
     #[test]
-    fn a_server_being_reinstalled_cannot_start_and_cannot_be_reinstalled_twice() {
+    fn a_server_with_a_job_cannot_start_and_has_one_job_at_a_time() {
         let reg = Registry::default();
         let cfg = RuntimeConfig::new(std::env::temp_dir().join("exosphere-no-such-root"));
-        assert!(reg.begin_reinstall("a").unwrap().is_none());
-        assert!(reg.begin_reinstall("a").is_err(), "one reinstall at a time");
+        assert!(reg.begin_job("a", Job::Reinstall).unwrap().is_none());
+        assert!(matches!(
+            reg.begin_job("a", Job::Backup),
+            Err(Job::Reinstall)
+        ));
         // Other servers are unaffected.
-        assert!(reg.begin_reinstall("b").is_ok());
+        assert!(reg.begin_job("b", Job::Restore).is_ok());
         // The refusal comes before anything about the host is looked at.
         assert!(matches!(
             reg.start(&cfg, &server("a"), None),
-            Err(RunError::Reinstalling)
+            Err(RunError::Busy(Job::Reinstall))
         ));
-        reg.end_reinstall("a");
+        assert!(matches!(
+            reg.start(&cfg, &server("b"), None),
+            Err(RunError::Busy(Job::Restore))
+        ));
+        reg.end_job("a");
         assert!(matches!(
             reg.start(&cfg, &server("a"), None),
             Err(RunError::NotStartable(_))
         ));
-        assert!(reg.begin_reinstall("a").is_ok(), "free again after it ends");
+        assert!(reg.begin_job("a", Job::Reinstall).is_ok(), "free again");
+    }
+
+    #[test]
+    fn making_a_backup_does_not_stop_the_server_from_starting() {
+        let reg = Registry::default();
+        let cfg = RuntimeConfig::new(std::env::temp_dir().join("exosphere-no-such-root"));
+        assert!(reg.begin_job("a", Job::Backup).is_ok());
+        assert!(matches!(
+            reg.start(&cfg, &server("a"), None),
+            Err(RunError::NotStartable(_))
+        ));
     }
 }
