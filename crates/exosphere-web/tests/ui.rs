@@ -6,7 +6,14 @@ use common::*;
 async fn both_doors_serve_the_ui_and_the_api_keeps_its_strict_policy() {
     let w = World::default();
     for mut site in [w.public(), w.admin()] {
-        for path in ["/", "/app.js", "/server.js", "/manage.js", "/app.css"] {
+        for path in [
+            "/",
+            "/app.js",
+            "/server.js",
+            "/people.js",
+            "/manage.js",
+            "/app.css",
+        ] {
             let r = site.get(path);
             assert_eq!(r.status, 200, "{path}");
             let csp = r.headers["content-security-policy"].to_str().unwrap();

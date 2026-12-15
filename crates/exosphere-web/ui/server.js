@@ -6,7 +6,7 @@ function frame(s, page, template = page) {
   $$('.search, [aria-label=Notifications]').forEach(e => e.hidden = true);
   $$('.tabs a').forEach(a => {
     const t = a.textContent.trim().toLowerCase();
-    if (t === 'console') a.href = '#' + s.id; else if (['files', 'startup', 'backups', 'network'].includes(t)) a.href = `#${s.id}/${t}`; else a.hidden = true;
+    if (t === 'console') a.href = '#' + s.id; else if (['files', 'startup', 'backups', 'network', 'schedules', 'users'].includes(t)) a.href = `#${s.id}/${t}`; else a.hidden = true;
     if (t === 'network' && s.kind === 'custom') a.hidden = true; // as in the bot pages
     a.classList.toggle('on', t === (page === 'editor' ? 'files' : page));
   });
@@ -114,7 +114,7 @@ async function route() {
   if (!id) return servers();
   const s = (await api('/api/servers')).servers.find(x => x.id === id);
   if (!s) { location.hash = ''; return; }
-  const other = { startup: startupPage, backups: backupsPage, network: networkPage }[page];
+  const other = { startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage }[page];
   if (other) return other(s);
   return page === 'files' ? filesPage(s, decodeURIComponent(dir)) : consolePage(s);
 }
