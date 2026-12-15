@@ -92,9 +92,9 @@ function account() {
 async function servers() {
   const list = (await api('/api/servers')).servers;
   show('servers');
-  // Not wired yet: search, notifications, other tabs, creating servers.
-  $$('.search, [aria-label=Notifications], .tabs a:not(.on), .ch .btn').forEach(e => e.hidden = true);
-  account();
+  globalTabs('Servers');
+  const create = $('.ch .btn');
+  create.hidden = !me.is_admin; create.onclick = () => location.hash = '!admin/new';
   const cards = list.map(s => {
     const card = el('article', 'sub'), head = el('div', 'row'), pill = el('span', 'pill', '…'), acts = el('div');
     const link = el('a', '', s.name); link.href = '#' + s.id; link.style.color = 'inherit';
