@@ -34,7 +34,7 @@ function submit(button, fn) {
 }
 function login() {
   show('login');
-  $('.auth a').hidden = true; // reset page not wired yet
+  $('.auth a').href = '/reset';
   submit($('.btn.go'), async () => {
     const d = await api('/api/login', { username: $('#u').value, password: $('#p').value });
     if (d.status === 'needs_code') code(); else if (d.status === 'must_enroll') await enroll(); else await route();

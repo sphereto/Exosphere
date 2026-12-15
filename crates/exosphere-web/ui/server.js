@@ -118,5 +118,7 @@ async function route() {
   if (other) return other(s);
   return page === 'files' ? filesPage(s, decodeURIComponent(dir)) : consolePage(s);
 }
-addEventListener('hashchange', () => $('.auth') || route().catch(fail));
-route().catch(login);
+// A new emailed link in the same tab only changes the part after #, so load it afresh.
+addEventListener('hashchange', () => linked ? location.reload() : $('.auth') || route().catch(fail));
+const linked = { '/invite': invitePage, '/reset': resetPage }[location.pathname];
+if (linked) linked().catch(fail); else route().catch(login);

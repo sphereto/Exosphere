@@ -6,7 +6,7 @@ src = pathlib.Path(sys.argv[1])
 out = pathlib.Path(__file__).parent.parent / "crates/exosphere-web/ui"
 read = lambda n: (src / f"{n}.dc.html").read_text()
 body = lambda n: read(n).split("</helmet>")[1].split("</x-dc>")[0]
-names = ["Servers", "Login", "TwoFactor", "Main", "Files", "Editor", "Startup", "BotStartup", "Backups", "Network", "Schedules", "Users", "Permissions"]  # each page has its own rules
+names = ["Servers", "Login", "TwoFactor", "Main", "Files", "Editor", "Startup", "BotStartup", "Backups", "Network", "Schedules", "Users", "Permissions", "Invite", "Reset"]  # each page has its own rules
 css = "\n".join(dict.fromkeys(line for n in names for line in read(n).split("<style>")[1].split("</style>")[0].strip().splitlines()))
 (out / "app.css").write_text(css + "\na.btn{display:inline-flex;align-items:center;text-decoration:none}td .btn{margin-left:8px}\n[hidden]{display:none!important}\n")
 servers = re.sub(r"<article.*</article>", "", body("Servers"), flags=re.S)  # no sample data
@@ -35,8 +35,11 @@ side = (r'(<section class="col"[^>]*>\s*<div class="card"[^>]*>).*?(</section>)'
         r'\1<div class="ch"><span></span></div><div class="pad" style="display:flex;flex-direction:column;gap:12px"></div></div>\2')
 pages["schedules"] = blank("Schedules", side)
 pages["users"] = blank("Users", side)
+for name in ("Invite", "Reset"):  # sample names in the drawn states
+    s = body(name).replace("survival-smp", "the server").replace(' value=""', "")
+    pages[name.lower()] = re.sub(r"alex\.m|ketchup@example\.com", "", s)
 (out / "index.html").write_text(
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Exosphere</title>'
     '<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div>'
     + "".join(f'<template id="{k}">{v}</template>' for k, v in pages.items())
-    + '<script src="/app.js"></script><script src="/manage.js"></script><script src="/people.js"></script><script src="/server.js"></script></body></html>\n')
+    + '<script src="/app.js"></script><script src="/manage.js"></script><script src="/people.js"></script><script src="/accounts.js"></script><script src="/server.js"></script></body></html>\n')
