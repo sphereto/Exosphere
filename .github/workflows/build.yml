@@ -26,7 +26,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --release --locked -p exosphere-poc -p exosphere-panel
+        run: cargo build --release --locked -p exosphere-poc -p exosphere-web
       - name: Package
         shell: pwsh
         run: |
