@@ -30,6 +30,7 @@ mod schedule_runner;
 mod schedules;
 mod settings;
 mod startup;
+mod ui;
 
 pub use runtime::RuntimeConfig;
 pub use schedule_runner::{run_schedules, schedule_tick};
@@ -346,7 +347,8 @@ fn build(st: AppState) -> Router {
             )
             .route("/api/admin/servers/{id}/delete", post(admin_server_delete));
     }
-    r.layer(middleware::from_fn_with_state(st.clone(), guard))
+    r.merge(ui::routes())
+        .layer(middleware::from_fn_with_state(st.clone(), guard))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(st)
 }
@@ -702,11 +704,11 @@ fn secure_headers(mut resp: Response, hsts: bool) -> Response {
     set(h, "x-content-type-options", "nosniff");
     set(h, "x-frame-options", "DENY");
     set(h, "referrer-policy", "no-referrer");
-    set(
-        h,
-        "content-security-policy",
-        "default-src 'none'; frame-ancestors 'none'",
-    );
+    // The UI's own pages set a policy that lets their script and styles load.
+    h.entry("content-security-policy")
+        .or_insert(HeaderValue::from_static(
+            "default-src 'none'; frame-ancestors 'none'",
+        ));
     if hsts {
         set(h, "strict-transport-security", "max-age=31536000");
     }
