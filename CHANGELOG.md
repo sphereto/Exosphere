@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Web UI, first slice, built into the program: sign-in, two-factor (including
   first-time setup and recovery codes) and the server list with Start and Stop.
+- Web UI, second slice: live console with power buttons, file browser (upload,
+  download, new, rename, delete) and file editor.
   Rebuild the pages from the design with `tools/ui-build.py`.
 - `exosphere-core`: permission model (26 keys, deny by default), path sandbox,
   resource limits, Java/Bedrock/custom launch specs, agent command list.

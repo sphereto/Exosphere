@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Drives the designed pages. Server text only ever goes in through textContent.
 'use strict';
-let csrf = '', timer, active = Date.now();
+let csrf = '', me, socket, timer, active = Date.now();
 // Polling counts as use to the server, so it stops when nobody is there and the idle timeout can act.
 ['pointerdown', 'pointermove', 'keydown'].forEach(n => addEventListener(n, () => active = Date.now()));
 const away = () => document.hidden || Date.now() - active > 5 * 60000;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text || '' });
 async function api(path, body) {
-  const r = await fetch(path, body && { method: 'POST', body: JSON.stringify(body),
-    headers: { 'content-type': 'application/json', 'x-csrf-token': csrf } });
+  const raw = body instanceof Blob; // file contents go up as bytes
+  const r = await fetch(path, body && { method: raw ? 'PUT' : 'POST', body: raw ? body : JSON.stringify(body),
+    headers: { 'content-type': raw ? 'application/octet-stream' : 'application/json', 'x-csrf-token': csrf } });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(d.error || 'Request failed'), { status: r.status });
   if (d.csrf) csrf = d.csrf;
@@ -17,12 +18,13 @@ async function api(path, body) {
 }
 function show(id) {
   clearInterval(timer);
+  socket?.close();
   $('#root').replaceChildren($('#' + id).content.cloneNode(true));
 }
 function fail(e) {
   if (e.status === 401 && $('.app')) return login();
   let p = $('#err');
-  if (!p) { p = el('p'); p.id = 'err'; p.setAttribute('role', 'alert'); p.style.cssText = 'margin:0;color:#f85149'; ($('.auth .card') || $('.ch')).append(p); }
+  if (!p) { p = el('p'); p.id = 'err'; p.setAttribute('role', 'alert'); p.style.cssText = 'margin:0;color:#f85149'; ($('.auth .card') || $('.ch') || $('.hero') || $('.wrap')).append(p); }
   p.textContent = e.message;
 }
 function submit(button, fn) {
@@ -35,7 +37,7 @@ function login() {
   $('.auth a').hidden = true; // reset page not wired yet
   submit($('.btn.go'), async () => {
     const d = await api('/api/login', { username: $('#u').value, password: $('#p').value });
-    if (d.status === 'needs_code') code(); else if (d.status === 'must_enroll') await enroll(); else await servers();
+    if (d.status === 'needs_code') code(); else if (d.status === 'must_enroll') await enroll(); else await route();
   });
 }
 function boxes() {
@@ -59,7 +61,7 @@ function code() {
     $('.code').parentElement.replaceWith(i); recovery.hidden = true; i.focus(); read = () => i.value.trim();
     i.onkeydown = k => k.key === 'Enter' && $('.btn.go').click();
   };
-  submit($('.btn.go'), async () => { await api('/api/login/code', { code: read() }); await servers(); });
+  submit($('.btn.go'), async () => { await api('/api/login/code', { code: read() }); await route(); });
 }
 async function enroll() {
   const d = await api('/api/2fa/start', {});
@@ -78,21 +80,25 @@ async function enroll() {
     key.style.whiteSpace = 'pre'; key.textContent = r.recovery_codes.join('\n');
     $('.code').parentElement.remove(); $$('.auth a').forEach(a => a.hidden = true);
     const next = el('button', 'btn go', 'I saved them'); $('.btn.go').replaceWith(next);
-    next.onclick = () => r.signed_in ? servers().catch(fail) : login();
+    next.onclick = () => r.signed_in ? route().catch(fail) : login();
   });
 }
 const kinds = { java: 'Minecraft Java', bedrock: 'Minecraft Bedrock', custom: 'Discord bot' };
-async function servers() {
-  const me = await api('/api/me'), list = (await api('/api/servers')).servers;
-  show('servers');
-  // Not wired yet: search, notifications, other tabs, creating servers.
-  $$('.search, [aria-label=Notifications], .tabs a:not(.on), .ch .btn').forEach(e => e.hidden = true);
+function account() {
   const avatar = $('[aria-label=Account]');
   avatar.textContent = me.username[0].toUpperCase(); avatar.title = 'Sign out'; avatar.style.cursor = 'pointer';
   avatar.onclick = () => api('/api/logout', {}).then(login, fail);
+}
+async function servers() {
+  const list = (await api('/api/servers')).servers;
+  show('servers');
+  // Not wired yet: search, notifications, other tabs, creating servers.
+  $$('.search, [aria-label=Notifications], .tabs a:not(.on), .ch .btn').forEach(e => e.hidden = true);
+  account();
   const cards = list.map(s => {
     const card = el('article', 'sub'), head = el('div', 'row'), pill = el('span', 'pill', '…'), acts = el('div');
-    head.append(el('strong', '', s.name), pill); acts.style.cssText = 'display:flex;gap:8px';
+    const link = el('a', '', s.name); link.href = '#' + s.id; link.style.color = 'inherit';
+    head.append(link, pill); acts.style.cssText = 'display:flex;gap:8px';
     card.append(head, el('span', '', kinds[s.kind] || s.kind), acts);
     const button = (label, action, cls) => {
       const b = el('button', cls, label); b.type = 'button';
@@ -119,4 +125,3 @@ async function servers() {
   const poll = () => cards.forEach(c => c.refresh().catch(fail));
   poll(); timer = setInterval(() => away() || poll(), 3000);
 }
-servers().catch(login);

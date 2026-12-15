@@ -12,7 +12,12 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     let file = |kind: &'static str, body: &'static str| {
         get(move || async move { ([(CONTENT_TYPE, kind), (CONTENT_SECURITY_POLICY, CSP)], body) })
     };
+    let server = file(
+        "text/javascript; charset=utf-8",
+        include_str!("../ui/server.js"),
+    );
     Router::new()
+        .route("/server.js", server)
         .route(
             "/",
             file("text/html; charset=utf-8", include_str!("../ui/index.html")),
