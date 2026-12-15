@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The pages for one server: console, files, editor.
 'use strict';
-function frame(s, page) {
-  show(page);
+function frame(s, page, template = page) {
+  show(template);
   $$('.search, [aria-label=Notifications]').forEach(e => e.hidden = true);
   $$('.tabs a').forEach(a => {
     const t = a.textContent.trim().toLowerCase();
-    if (t === 'console') a.href = '#' + s.id; else if (t === 'files') a.href = `#${s.id}/files`; else a.hidden = true;
+    if (t === 'console') a.href = '#' + s.id; else if (['files', 'startup', 'backups', 'network'].includes(t)) a.href = `#${s.id}/${t}`; else a.hidden = true;
+    if (t === 'network' && s.kind === 'custom') a.hidden = true; // as in the bot pages
     a.classList.toggle('on', t === (page === 'editor' ? 'files' : page));
   });
   const crumb = $('[aria-label=Breadcrumb]');
@@ -88,7 +89,7 @@ async function filesPage(s, dir) {
     button('Delete', 'files.delete', () => confirm(`Delete ${e.name}${e.is_dir ? ' and everything in it' : ''}?`) && run(api(base + '/delete', { path })));
   }
 }
-const sizeText = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
+const sizeText = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GiB' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
 async function edit(s, path) {
   const { content } = await api(fileApi(s, path, '/content'));
   frame(s, 'editor');
@@ -113,6 +114,8 @@ async function route() {
   if (!id) return servers();
   const s = (await api('/api/servers')).servers.find(x => x.id === id);
   if (!s) { location.hash = ''; return; }
+  const other = { startup: startupPage, backups: backupsPage, network: networkPage }[page];
+  if (other) return other(s);
   return page === 'files' ? filesPage(s, decodeURIComponent(dir)) : consolePage(s);
 }
 addEventListener('hashchange', () => $('.auth') || route().catch(fail));

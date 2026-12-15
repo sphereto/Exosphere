@@ -75,7 +75,7 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
 - **Windows, runtime: not verified.** The Job Object limits, junction
   detection and everything in `docs/POC-RUNBOOK.md` have not been run on a real
   Windows machine yet.
-- **Web UI:** sign-in, two-factor, the server list, console, files and editor are at `/`. Other pages are not wired yet.
+- **Web UI:** sign-in, two-factor, the server list, console, files, editor, startup, backups and network are at `/`. Other pages are not wired yet.
 - **Not built yet:** the elevated agent that creates per-server Windows
   accounts (agent `StartProcess` and the other commands), NTFS quotas,
   domain/ACME and built-in TLS, metrics and other

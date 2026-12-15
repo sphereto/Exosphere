@@ -19,6 +19,13 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
         .route("/server.js", server)
         .route(
+            "/manage.js",
+            file(
+                "text/javascript; charset=utf-8",
+                include_str!("../ui/manage.js"),
+            ),
+        )
+        .route(
             "/",
             file("text/html; charset=utf-8", include_str!("../ui/index.html")),
         )
