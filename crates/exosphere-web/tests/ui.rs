@@ -10,6 +10,7 @@ async fn both_doors_serve_the_ui_and_the_api_keeps_its_strict_policy() {
             "/",
             "/app.js",
             "/server.js",
+            "/more.js",
             "/accounts.js",
             "/invite",
             "/reset",

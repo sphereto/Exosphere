@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Web UI, third slice: startup, backups and network pages.
 - Web UI, fourth slice: schedules and users pages.
 - Web UI, fifth slice: invite and password reset pages, and the forgot-password link.
+- Web UI, sixth slice: settings, activity and players pages.
   Rebuild the pages from the design with `tools/ui-build.py`.
 - `exosphere-core`: permission model (26 keys, deny by default), path sandbox,
   resource limits, Java/Bedrock/custom launch specs, agent command list.
