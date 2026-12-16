@@ -22,6 +22,7 @@ mod backups;
 mod console;
 mod files;
 mod mail;
+mod metrics;
 mod network;
 mod players;
 mod power;
@@ -31,6 +32,7 @@ mod schedules;
 mod settings;
 mod startup;
 mod ui;
+pub use metrics::{metrics_tick, run_metrics, Sampler};
 
 pub use runtime::RuntimeConfig;
 pub use schedule_runner::{run_schedules, schedule_tick};
@@ -96,6 +98,7 @@ pub struct Shared {
     agent: Option<Arc<dyn AgentLink>>,
     registry: runtime::Registry,
     sched: schedule_runner::State,
+    metrics: metrics::History,
     /// One player-list edit at a time (each is read, change, write).
     players_lock: tokio::sync::Mutex<()>,
     cfg: WebConfig,
@@ -148,6 +151,7 @@ pub fn shared_with_agent(
         agent,
         registry: runtime::Registry::default(),
         sched: schedule_runner::State::default(),
+        metrics: metrics::History::default(),
         players_lock: tokio::sync::Mutex::new(()),
         cfg,
     })
@@ -262,6 +266,8 @@ fn build(st: AppState) -> Router {
             "/api/servers/{id}/backups/{backup}/restore",
             post(backups::restore),
         )
+        .route("/api/servers/{id}/metrics", get(metrics::get))
+        .route("/api/servers/{id}/metrics/export", get(metrics::export))
         .route("/api/servers/{id}/activity", get(activity::list))
         .route("/api/servers/{id}/players", get(players::get))
         .route("/api/servers/{id}/players/add", post(players::add))
@@ -1388,5 +1394,7 @@ async fn admin_server_delete(
             p.kill().await;
         }
     }
+    // A later server with this id must not inherit the history.
+    st.shared.metrics.forget(&id);
     Ok(ok(StatusCode::OK, json!({ "status": "deleted" })))
 }

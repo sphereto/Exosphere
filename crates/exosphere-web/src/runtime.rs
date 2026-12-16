@@ -221,6 +221,20 @@ impl Registry {
         self.lock().map.get(server).cloned()
     }
 
+    /// Every running server with its process id.
+    pub fn running(&self) -> Vec<(String, u32)> {
+        let inner = self.lock();
+        let pid = |p: &Arc<ManagedProcess>| match p.state() {
+            ProcState::Running { pid } => Some(pid),
+            _ => None,
+        };
+        inner
+            .map
+            .iter()
+            .filter_map(|(id, p)| Some((id.clone(), pid(p)?)))
+            .collect()
+    }
+
     pub fn remove(&self, server: &str) -> Option<Arc<ManagedProcess>> {
         self.lock().map.remove(server)
     }

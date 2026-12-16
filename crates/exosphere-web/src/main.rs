@@ -188,6 +188,7 @@ async fn run() -> Result<(), String> {
 
     if args.cfg.runtime.is_some() {
         tokio::spawn(exosphere_web::run_schedules(shared.clone()));
+        tokio::spawn(exosphere_web::run_metrics(shared.clone()));
     }
     let public_app =
         public_router(shared.clone()).into_make_service_with_connect_info::<SocketAddr>();

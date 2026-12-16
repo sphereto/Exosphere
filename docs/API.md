@@ -444,3 +444,17 @@ $e.secret    # add this to your authenticator app, then:
 Invoke-RestMethod "$a/api/2fa/confirm" -Method Post -ContentType application/json -WebSession $s `
   -Body (@{code="123456"} | ConvertTo-Json)   # use the real 6-digit code; save the recovery codes
 ```
+
+## Metrics
+
+`GET /api/servers/{id}/metrics` (needs `metrics.read`) returns `current`,
+`samples` and `limits`. A sample is `{"t", "cpu", "memory"}`: Unix seconds,
+percent of one core (two busy cores read 200) and bytes, summed over the
+server's process tree. `current` is null unless the server is running and was
+sampled in the last 30 seconds. `limits` holds `cpu_cores` and `memory_mib`.
+
+`GET /api/servers/{id}/metrics/export` returns the same history as CSV.
+
+Samples are taken every 10 seconds, kept in full for one hour and as
+one-minute averages up to 24 hours. They are held in memory only and are lost
+when the panel stops.
