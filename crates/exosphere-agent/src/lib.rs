@@ -14,6 +14,7 @@ mod accounts;
 mod firewall;
 mod local;
 mod memory;
+mod wire;
 
 pub use accounts::{platform_accounts, Accounts, MemoryAccounts};
 #[cfg(windows)]
@@ -24,6 +25,7 @@ pub use firewall::{
 };
 pub use local::LocalAgent;
 pub use memory::MemoryAgent;
+pub use wire::{serve, Key, RemoteAgent};
 
 use std::path::PathBuf;
 

@@ -15,8 +15,9 @@ The `exosphere-agent` crate provides:
   failure returns `AgentError::Refused` and nothing is done.
 - `MemoryAgent`, a test double that records commands.
 
-There is no transport yet (no pipe, socket or service). `LocalAgent` is called
-in-process only.
+`wire.rs` can carry commands over any byte stream, with both sides proving they
+hold a shared key. No named pipe, key file or service uses it yet, so the panel
+still calls `LocalAgent` in-process.
 
 ## What is implemented
 

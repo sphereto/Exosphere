@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The build workflow asked cargo for a package called `exosphere-panel`, which does not exist. The package is `exosphere-web`; `exosphere-panel` is the program inside it.
 
 ### Added
+- Agent: a key-checked protocol between panel and agent (not connected yet).
+- `docs/ROADMAP.md`, including the setup wizard.
 - Agent: create and remove a Windows account per server and restrict its folder to it. Not used by the panel yet.
 - Whole-PC CPU, memory, disk and allocated limits for the administrator (`/api/admin/host`). No page yet.
 - Server CPU and memory metrics: history and CSV export (`metrics.read`). No page yet.
