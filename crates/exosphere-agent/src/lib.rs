@@ -10,10 +10,12 @@
 //! commands are implemented so far (see `docs/AGENT.md`). Everything else returns
 //! [`AgentError::Unsupported`] once validation has passed.
 
+mod accounts;
 mod firewall;
 mod local;
 mod memory;
 
+pub use accounts::{platform_accounts, Accounts, MemoryAccounts};
 #[cfg(windows)]
 pub use firewall::NetshFirewall;
 pub use firewall::{

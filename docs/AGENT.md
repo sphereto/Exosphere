@@ -48,8 +48,7 @@ port outside the policy is `Refused` before the backend is reached.
 ## What returns Unsupported
 
 After validation passes, these return `AgentError::Unsupported("<name> is not
-implemented yet")`: `CreateServerAccount`, `RemoveServerAccount`,
-`StartProcess`, `StopProcess`.
+implemented yet")`: `StartProcess`, `StopProcess`.
 
 ## Used by the panel
 
@@ -72,10 +71,19 @@ cover the firewall backend running against a real firewall.)
   `show rule` exit codes behave as assumed on every Windows language, and
   whether the process has the rights to change the firewall.
 
-- The folder access restriction (ACL) is not written. The private function
-  `apply_folder_acl` in `crates/exosphere-agent/src/local.rs` is the place for
-  it and returns `Ok(false)`. Until it exists, a prepared folder has only the
-  access it inherits from the data folder, and no server account is created.
 - The Windows-only reparse-point check (file attribute `0x400`) in the same
   file is untested. Tests for links run on Unix only.
 - The tests have only been run on Linux.
+
+## Server accounts
+
+`CreateServerAccount` makes the folder, a local account `exo-<id>` (in no
+group) and restricts the folder to that account (modify), the agent's account,
+administrators and the system. `RemoveServerAccount` deletes the account. An
+existing account the panel did not make is never touched. The password is
+random and never stored. Windows only, through Windows PowerShell, and only for an agent given a
+backend with `with_accounts`.
+
+**The panel does not call these yet.** They need admin rights, and the panel
+does not normally have them. That waits for the separate agent service, which
+must also grant the panel's account access to each folder.

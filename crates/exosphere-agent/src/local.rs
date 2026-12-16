@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use exosphere_core::agent::{AgentCommand, AgentPolicy, ServerId};
 
+use crate::accounts::Accounts;
 use crate::firewall::{platform_firewall, Firewall, FirewallError};
 use crate::{AgentError, AgentLink, AgentReply};
 
@@ -18,6 +19,7 @@ pub struct LocalAgent {
     policy: AgentPolicy,
     data_root: PathBuf,
     firewall: Arc<dyn Firewall>,
+    accounts: Option<Arc<dyn Accounts>>,
 }
 
 impl LocalAgent {
@@ -37,7 +39,21 @@ impl LocalAgent {
             policy,
             data_root,
             firewall,
+            accounts: None,
         }
+    }
+
+    /// No accounts are managed unless a backend is given here, so nothing
+    /// creates real ones by accident.
+    pub fn with_accounts(mut self, accounts: Arc<dyn Accounts>) -> Self {
+        self.accounts = Some(accounts);
+        self
+    }
+
+    fn accounts(&self) -> Result<&dyn Accounts, AgentError> {
+        self.accounts
+            .as_deref()
+            .ok_or(AgentError::Unsupported("no accounts backend is set up"))
     }
 
     fn prepare_folder(&self, id: &ServerId) -> Result<AgentReply, AgentError> {
@@ -71,10 +87,10 @@ impl LocalAgent {
             ));
         }
 
-        let acl_applied = apply_folder_acl(&resolved, id)?;
+        // Only `CreateServerAccount` restricts access.
         Ok(AgentReply::FolderReady {
             path: resolved,
-            acl_applied,
+            acl_applied: false,
         })
     }
 }
@@ -84,12 +100,24 @@ impl AgentLink for LocalAgent {
         cmd.validate(&self.policy).map_err(AgentError::Refused)?;
         match cmd {
             AgentCommand::PrepareFolder { server_id } => self.prepare_folder(server_id),
-            AgentCommand::CreateServerAccount { .. } => Err(AgentError::Unsupported(
-                "CreateServerAccount is not implemented yet",
-            )),
-            AgentCommand::RemoveServerAccount { .. } => Err(AgentError::Unsupported(
-                "RemoveServerAccount is not implemented yet",
-            )),
+            AgentCommand::CreateServerAccount { server_id } => {
+                let accounts = self.accounts()?;
+                let AgentReply::FolderReady { path, .. } = self.prepare_folder(server_id)? else {
+                    return Err(AgentError::Failed("no server folder".into()));
+                };
+                accounts
+                    .create(&server_id.account_name(), &path)
+                    .map_err(AgentError::Failed)?;
+                Ok(AgentReply::FolderReady {
+                    path,
+                    acl_applied: true,
+                })
+            }
+            AgentCommand::RemoveServerAccount { server_id } => self
+                .accounts()?
+                .remove(&server_id.account_name())
+                .map(|()| AgentReply::Done)
+                .map_err(AgentError::Failed),
             AgentCommand::StartProcess { .. } => Err(AgentError::Unsupported(
                 "StartProcess is not implemented yet",
             )),
@@ -162,15 +190,4 @@ fn is_reparse_point(meta: &fs::Metadata) -> bool {
 #[cfg(not(windows))]
 fn is_reparse_point(_meta: &fs::Metadata) -> bool {
     false
-}
-
-/// EXTENSION POINT: restrict the folder so only the server's account
-/// (`exo-<id>`) and the agent can use it. Returns whether that was done.
-///
-/// The Windows implementation (removing inherited access, then granting the
-/// server account and the agent) is still to do and has not been written or
-/// verified. Until then this returns `Ok(false)` and the folder keeps
-/// whatever access it inherits from the data folder.
-fn apply_folder_acl(_path: &Path, _id: &ServerId) -> Result<bool, AgentError> {
-    Ok(false)
 }

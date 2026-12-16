@@ -27,3 +27,6 @@ jobs:
       # path-sandbox rules hold on NTFS. The process tests that need /bin/sh
       # are unix-only; docs/POC-RUNBOOK.md covers the Windows runtime checks.
       - run: cargo test --workspace
+        env:
+          # Lets the Windows leg create and remove a real local account.
+          EXOSPHERE_TEST_ACCOUNTS: "1"

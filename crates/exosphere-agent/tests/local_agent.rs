@@ -109,8 +109,6 @@ fn unsupported_commands_after_validation_and_refused_before() {
     let dir = tempfile::tempdir().unwrap();
     let (a, _) = agent(&dir);
     let cmds = [
-        AgentCommand::CreateServerAccount { server_id: id("a") },
-        AgentCommand::RemoveServerAccount { server_id: id("a") },
         AgentCommand::StartProcess {
             server_id: id("a"),
             program: ProgramRef::Runtime {

@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! One low-privilege Windows account per server, and the folder only it,
+//! the agent, administrators and the system can open.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+pub trait Accounts: Send + Sync {
+    /// Makes the account if it is missing and restricts `folder` to it.
+    /// Safe to repeat.
+    fn create(&self, name: &str, folder: &Path) -> Result<(), String>;
+    /// Removes the account. Removing a missing one is not an error.
+    fn remove(&self, name: &str) -> Result<(), String>;
+}
+
+/// Test double that records what was asked.
+#[derive(Default)]
+pub struct MemoryAccounts(pub Mutex<Vec<String>>);
+
+impl MemoryAccounts {
+    fn note(&self, what: String) -> Result<(), String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(what);
+        Ok(())
+    }
+}
+
+impl Accounts for MemoryAccounts {
+    fn create(&self, name: &str, _: &Path) -> Result<(), String> {
+        self.note(format!("create {name}"))
+    }
+    fn remove(&self, name: &str) -> Result<(), String> {
+        self.note(format!("remove {name}"))
+    }
+}
+
+/// Windows PowerShell 5.1. The script is fixed and has no double quotes;
+/// names, paths and the password arrive in environment variables, so none of
+/// them is ever read as code or shown on a command line.
+#[cfg(windows)]
+pub struct PowerShellAccounts;
+
+#[cfg(windows)]
+const SCRIPT: &str = r"
+$ErrorActionPreference = 'Stop'
+$mark = 'Exosphere Panel server account'
+$u = Get-LocalUser | Where-Object { $_.Name -eq $env:EXO_NAME }
+if ($u -and $u.Description -ne $mark) { throw 'an account with this name exists that the panel did not make' }
+if ($env:EXO_OP -eq 'remove') {
+    if ($u) { Remove-LocalUser -Name $env:EXO_NAME }
+    exit 0
+}
+if (-not $u) {
+    $p = ConvertTo-SecureString $env:EXO_PASSWORD -AsPlainText -Force
+    $u = New-LocalUser -Name $env:EXO_NAME -Password $p -Description $mark -PasswordNeverExpires -UserMayNotChangePassword
+}
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+& ($env:SystemRoot + '\System32\icacls.exe') $env:EXO_PATH /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' ('*' + $me + ':(OI)(CI)F') ('*' + $u.SID.Value + ':(OI)(CI)M') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'icacls could not restrict the folder' }
+";
+
+#[cfg(windows)]
+impl PowerShellAccounts {
+    fn run(&self, op: &str, name: &str, more: &[(&str, &str)]) -> Result<(), String> {
+        let root = std::env::var("SystemRoot").map_err(|_| "SystemRoot is not set")?;
+        let exe = format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe");
+        let out = std::process::Command::new(exe)
+            .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+            // PowerShell 7's module path breaks 5.1 when inherited.
+            .env_remove("PSModulePath")
+            .env("EXO_OP", op)
+            .env("EXO_NAME", name)
+            .envs(more.iter().copied())
+            .output()
+            .map_err(|e| format!("cannot start PowerShell: {e}"))?;
+        if out.status.success() {
+            return Ok(());
+        }
+        let why = String::from_utf8_lossy(&out.stderr);
+        Err(why.chars().take(400).collect())
+    }
+}
+
+#[cfg(windows)]
+impl Accounts for PowerShellAccounts {
+    fn create(&self, name: &str, folder: &Path) -> Result<(), String> {
+        // Never stored: starting a server will set a fresh one.
+        let mut random = [0u8; 16];
+        getrandom::fill(&mut random).map_err(|_| "no random numbers")?;
+        let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let password = format!("{hex}Aa1!");
+        // icacls does not take the `\\?\` form that `canonicalize` returns.
+        let path = folder.to_string_lossy();
+        let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+        self.run(
+            "create",
+            name,
+            &[("EXO_PATH", path), ("EXO_PASSWORD", &password)],
+        )
+    }
+
+    fn remove(&self, name: &str) -> Result<(), String> {
+        self.run("remove", name, &[])
+    }
+}
+
+/// This platform's backend, where there is one.
+pub fn platform_accounts() -> Option<std::sync::Arc<dyn Accounts>> {
+    #[cfg(windows)]
+    return Some(std::sync::Arc::new(PowerShellAccounts));
+    #[cfg(not(windows))]
+    None
+}

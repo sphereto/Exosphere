@@ -305,6 +305,7 @@ name = "exosphere-agent"
 version = "0.1.0"
 dependencies = [
  "exosphere-core",
+ "getrandom 0.3.4",
  "serde_json",
  "tempfile",
  "thiserror",
