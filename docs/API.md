@@ -458,3 +458,11 @@ sampled in the last 30 seconds. `limits` holds `cpu_cores` and `memory_mib`.
 Samples are taken every 10 seconds, kept in full for one hour and as
 one-minute averages up to 24 hours. They are held in memory only and are lost
 when the panel stops.
+
+## Whole PC (admin door only)
+
+`GET /api/admin/host` returns `current` and `samples` (as above, for the whole
+PC: `cpu` is again percent of one core), `cpu_cores`, `memory_total`, `disk`
+(`total` and `free` bytes of the disk holding the servers folder, or null),
+`budget` (or null) and `allocated`, the sum of every server's limits. There is
+no CSV export for the whole PC.

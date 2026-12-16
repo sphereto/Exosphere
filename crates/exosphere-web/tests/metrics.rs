@@ -52,3 +52,31 @@ async fn a_running_server_is_sampled_and_only_readers_see_it() {
         .is_success());
     assert_eq!(alice.get(path).body["samples"], json!([]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_administrator_reads_the_whole_pc() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = runtime_world(dir.path(), true, vec![PUBLIC_HOST.into()]);
+    let mut admin = with_server(&w);
+    let mut sampler = exosphere_web::Sampler::default();
+    exosphere_web::metrics_tick(&w.shared, &mut sampler);
+    exosphere_web::metrics_tick(&w.shared, &mut sampler);
+
+    let path = "/api/admin/host";
+    let r = admin.get(path);
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["samples"].as_array().unwrap().len(), 1);
+    assert!(r.body["current"]["memory"].as_u64().unwrap() > 0);
+    assert!(r.body["memory_total"].as_u64().unwrap() > 0);
+    assert!(r.body["disk"]["total"].as_u64().unwrap() > 0);
+    assert_eq!(r.body["allocated"]["memory_mib"], 4096);
+    assert_eq!(r.body["budget"]["cpu_cores"], 12);
+
+    assert_eq!(w.admin().get(path).status, StatusCode::UNAUTHORIZED);
+    let mut alice = login_user(&w, "alice");
+    assert_eq!(alice.get(path).status, StatusCode::NOT_FOUND);
+    // Signed in on the admin door is still not enough without being the admin.
+    let mut local = w.admin();
+    local.post("/api/login", json!({"username": "alice", "password": PW}));
+    assert_eq!(local.get(path).status, StatusCode::FORBIDDEN);
+}

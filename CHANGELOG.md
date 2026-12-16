@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The build workflow asked cargo for a package called `exosphere-panel`, which does not exist. The package is `exosphere-web`; `exosphere-panel` is the program inside it.
 
 ### Added
+- Whole-PC CPU, memory, disk and allocated limits for the administrator (`/api/admin/host`). No page yet.
 - Server CPU and memory metrics: history and CSV export (`metrics.read`). No page yet.
 - Web UI, first slice, built into the program: sign-in, two-factor (including
   first-time setup and recovery codes) and the server list with Start and Stop.

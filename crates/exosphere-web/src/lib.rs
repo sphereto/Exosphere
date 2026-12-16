@@ -304,6 +304,7 @@ fn build(st: AppState) -> Router {
     if st.door == Door::Admin {
         r = r
             .route("/api/setup", post(setup))
+            .route("/api/admin/host", get(metrics::host))
             .route(
                 "/api/admin/users",
                 get(admin_list).post(account_mail::admin_user_create),

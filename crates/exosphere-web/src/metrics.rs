@@ -15,13 +15,17 @@ use exosphere_core::perm::Permission;
 use exosphere_store::Server;
 use serde::Serialize;
 use serde_json::json;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
-use crate::{ok, require_session, server_err, with_auth, ApiError, AppState, Shared};
+use crate::{
+    ok, require_admin, require_session, server_err, with_auth, ApiError, AppState, Shared,
+};
 
 const EVERY: u64 = 10;
 const FINE: u64 = 3600;
 const KEEP: u64 = 86_400;
+/// History key of the whole PC. No server id is empty.
+const HOST: &str = "";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub(crate) struct Sample {
@@ -81,6 +85,8 @@ fn thin(list: &mut Vec<Sample>, now: u64) {
 pub struct Sampler {
     system: System,
     seen: HashSet<u32>,
+    /// Set once there is an earlier CPU reading to compare with.
+    primed: bool,
 }
 
 /// Takes one reading of every running server.
@@ -90,8 +96,21 @@ pub fn metrics_tick(shared: &Arc<Shared>, sampler: &mut Sampler) {
         true,
         ProcessRefreshKind::nothing().with_cpu().with_memory(),
     );
-    let procs = sampler.system.processes();
     let now = (shared.now)();
+    sampler.system.refresh_cpu_usage();
+    sampler.system.refresh_memory();
+    if sampler.primed {
+        let cores = sampler.system.cpus().len() as f32;
+        let s = Sample {
+            t: now,
+            cpu: sampler.system.global_cpu_usage() * cores,
+            memory: sampler.system.used_memory(),
+            n: 1,
+        };
+        shared.metrics.record(HOST, s);
+    }
+    sampler.primed = true;
+    let procs = sampler.system.processes();
     let mut seen = HashSet::new();
     for (server, root) in shared.registry.running() {
         let Some(top) = procs.get(&Pid::from_u32(root)) else {
@@ -204,6 +223,68 @@ pub(crate) async fn export(
         csv,
     )
         .into_response())
+}
+
+/// Size and free space of the disk that holds `path`.
+fn disk_of(path: &std::path::Path) -> Option<(u64, u64)> {
+    // Not `canonicalize`: on Windows its `\\?\` form matches no mount point.
+    let path = std::path::absolute(path).ok()?;
+    let disks = Disks::new_with_refreshed_list();
+    let disk = disks
+        .list()
+        .iter()
+        .filter(|d| path.starts_with(d.mount_point()))
+        .max_by_key(|d| d.mount_point().as_os_str().len())?;
+    Some((disk.total_space(), disk.available_space()))
+}
+
+/// `GET /api/admin/host` (admin door only): the whole PC, and how much of the
+/// budget the servers' limits already take.
+pub(crate) async fn host(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let me = require_admin(&st, &headers, false).await?.user.id;
+    let servers = with_auth(&st, move |a, _| a.store().list_servers(me))
+        .await?
+        .map_err(server_err)?;
+    let (mut memory, mut cores, mut disk_gib) = (0u64, 0u64, 0u64);
+    for (s, _) in &servers {
+        memory += s.limits.memory_mib;
+        cores += u64::from(s.limits.cpu_cores);
+        disk_gib += s.limits.disk_gib;
+    }
+    let samples = st.shared.metrics.since(HOST, (st.shared.now)());
+    let fresh = (st.shared.now)().saturating_sub(3 * EVERY);
+    let mut system = System::new();
+    system.refresh_memory();
+    system.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+    let disk = st
+        .shared
+        .cfg
+        .runtime
+        .as_ref()
+        .and_then(|r| disk_of(&r.data_root));
+    let budget = st.shared.cfg.budget.map(|b| {
+        json!({
+            "memory_mib": b.total_memory_mib,
+            "reserved_memory_mib": b.reserved_memory_mib,
+            "cpu_cores": b.cpu_cores,
+            "disk_gib": b.disk_gib,
+        })
+    });
+    Ok(ok(
+        StatusCode::OK,
+        json!({
+            "current": samples.last().filter(|s| s.t >= fresh),
+            "samples": samples,
+            "cpu_cores": system.cpus().len(),
+            "memory_total": system.total_memory(),
+            "disk": disk.map(|(total, free)| json!({ "total": total, "free": free })),
+            "budget": budget,
+            "allocated": { "memory_mib": memory, "cpu_cores": cores, "disk_gib": disk_gib },
+        }),
+    ))
 }
 
 #[cfg(test)]

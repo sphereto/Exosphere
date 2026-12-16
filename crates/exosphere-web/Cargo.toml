@@ -20,7 +20,7 @@ exosphere-agent = { path = "../exosphere-agent" }
 exosphere-backups = { path = "../exosphere-backups" }
 exosphere-files = { path = "../exosphere-files" }
 exosphere-players = { path = "../exosphere-players" }
-sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
 exosphere-schedules = { path = "../exosphere-schedules" }
 exosphere-auth = { path = "../exosphere-auth" }
 exosphere-core = { path = "../exosphere-core" }
