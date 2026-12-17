@@ -16,6 +16,7 @@ mod keyfile;
 mod local;
 mod memory;
 mod pipe;
+mod service;
 mod wire;
 
 pub use accounts::{platform_accounts, Accounts, MemoryAccounts};
@@ -31,6 +32,7 @@ pub use memory::MemoryAgent;
 pub use pipe::Timed;
 #[cfg(windows)]
 pub use pipe::{connect_pipe, PipeServer};
+pub use service::{service_agent, service_dir, PIPE_NAME, SERVICE_NAME};
 pub use wire::{serve, Key, RemoteAgent};
 
 use std::path::PathBuf;

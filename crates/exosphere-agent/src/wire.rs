@@ -150,9 +150,14 @@ where
     F: Fn() -> io::Result<S> + Send + Sync,
 {
     fn send(&self, command: &AgentCommand) -> Result<AgentReply, AgentError> {
-        let outcome = (self.connect)()
-            .and_then(|s| call(s, &self.key, command))
-            .map_err(|e| AgentError::Failed(format!("cannot reach the agent: {e}")))?;
+        // On its own thread, as a runtime cannot start inside the caller's.
+        let outcome = std::thread::scope(|scope| {
+            scope
+                .spawn(|| (self.connect)().and_then(|s| call(s, &self.key, command)))
+                .join()
+                .unwrap_or_else(|_| Err(bad("the call failed")))
+        })
+        .map_err(|e| AgentError::Failed(format!("cannot reach the agent: {e}")))?;
         match outcome {
             Outcome::Done => Ok(AgentReply::Done),
             Outcome::Folder { path, acl_applied } => {

@@ -26,15 +26,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --release --locked -p exosphere-poc -p exosphere-web
+        run: cargo build --release --locked -p exosphere-poc -p exosphere-web -p exosphere-agent
       - name: Package
         shell: pwsh
         run: |
           $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "dev-" + $env:GITHUB_SHA.Substring(0, 7) }
           $name = "exosphere-$ver-windows-x64"
           New-Item -ItemType Directory -Path "dist/$name" | Out-Null
-          Copy-Item target/release/exosphere-poc.exe, target/release/exosphere-panel.exe "dist/$name/"
-          Copy-Item docs/API.md "dist/$name/"
+          Copy-Item target/release/exosphere-poc.exe, target/release/exosphere-panel.exe, target/release/exosphere-agent.exe "dist/$name/"
+          Copy-Item docs/API.md, docs/AGENT.md "dist/$name/"
           Copy-Item README.md, NOTICE, docs/POC-RUNBOOK.md "dist/$name/"
           if (Test-Path LICENSE) { Copy-Item LICENSE "dist/$name/" }
           Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"

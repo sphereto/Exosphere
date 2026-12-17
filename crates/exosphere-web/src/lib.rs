@@ -105,12 +105,26 @@ pub struct Shared {
 }
 
 pub fn shared(auth: Auth, cfg: WebConfig) -> Arc<Shared> {
-    shared_with_clock(auth, cfg, || {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
-    })
+    shared_with_clock(auth, cfg, system_clock)
+}
+
+fn system_clock() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Like [`shared`], with the server work done by the installed agent service.
+pub fn shared_with_service(auth: Auth, cfg: WebConfig) -> Result<Arc<Shared>, String> {
+    let agent = exosphere_agent::service_agent()?;
+    Ok(shared_with_agent(
+        auth,
+        cfg,
+        Arc::new(SmtpMailer),
+        Some(agent),
+        system_clock,
+    ))
 }
 
 pub fn shared_with_clock(

@@ -30,3 +30,16 @@ jobs:
         env:
           # Lets the Windows leg create and remove a real local account.
           EXOSPHERE_TEST_ACCOUNTS: "1"
+      - name: Agent service installs, answers and uninstalls
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build -p exosphere-agent
+          $agent = './target/debug/exosphere-agent.exe'
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          & $agent install --data-root "$env:RUNNER_TEMP\servers" --panel-sid $sid
+          Start-Sleep -Seconds 5
+          & $agent check
+          & $agent uninstall

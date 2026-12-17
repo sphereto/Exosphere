@@ -37,6 +37,7 @@ use exosphere_store::{load_or_create_key, Auth, AuthConfig, Store};
 use exosphere_web::{admin_router, public_router, shared, RuntimeConfig, WebConfig};
 
 struct Args {
+    agent_service: bool,
     db: PathBuf,
     key: PathBuf,
     public: SocketAddr,
@@ -45,6 +46,7 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args, String> {
+    let mut agent_service = false;
     let mut db = None;
     let mut key = None;
     let mut public: SocketAddr = "127.0.0.1:8080".parse().unwrap();
@@ -62,6 +64,7 @@ fn parse_args() -> Result<Args, String> {
             "--public" => public = value()?.parse().map_err(|_| "bad --public address")?,
             "--admin" => admin = value()?.parse().map_err(|_| "bad --admin address")?,
             "--host" => cfg.public_hosts.push(value()?),
+            "--agent-service" => agent_service = true,
             "--secure-cookies" => cfg.secure_cookies = true,
             "--trust-forwarded-for" => cfg.trust_forwarded_for = true,
             "--memory-mib" => mem = Some(value()?.parse::<u64>().map_err(|_| "bad --memory-mib")?),
@@ -120,7 +123,11 @@ fn parse_args() -> Result<Args, String> {
     // told otherwise. Keeping it elsewhere (another drive, a USB stick) is
     // better: a stolen database alone is then useless.
     let key = key.unwrap_or_else(|| PathBuf::from(format!("{}.key", db.display())));
+    if agent_service && cfg.runtime.is_none() {
+        return Err("--agent-service needs --data-dir".into());
+    }
     Ok(Args {
+        agent_service,
         db,
         key,
         public,
@@ -161,7 +168,12 @@ async fn run() -> Result<(), String> {
     {
         eprintln!("note: email is not set up, so invitations and password reset by email are off. Set it on the admin door: POST /api/admin/settings/mail");
     }
-    let shared = shared(Auth::new(store, AuthConfig::default()), args.cfg.clone());
+    let auth = Auth::new(store, AuthConfig::default());
+    let shared = if args.agent_service {
+        exosphere_web::shared_with_service(auth, args.cfg.clone())?
+    } else {
+        shared(auth, args.cfg.clone())
+    };
 
     let public = tokio::net::TcpListener::bind(args.public)
         .await

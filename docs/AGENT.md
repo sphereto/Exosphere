@@ -18,8 +18,8 @@ The `exosphere-agent` crate provides:
 `wire.rs` can carry commands over any byte stream, with both sides proving they
 hold a shared key. On Windows it can run over a named pipe that only the
 system, administrators and the panel's account can open, and the key lives in a
-file locked the same way. No program or service starts the pipe yet, so the
-panel still calls `LocalAgent` in-process.
+file locked the same way. The `exosphere-agent` service starts the pipe; the panel uses it
+only with `--agent-service`.
 
 ## What is implemented
 
@@ -90,3 +90,20 @@ backend with `with_accounts`.
 **The panel does not call these yet.** They need admin rights, and the panel
 does not normally have them. That waits for the separate agent service, which
 must also grant the panel's account access to each folder.
+
+## Installing the service
+
+In an administrator PowerShell. `--panel-sid` is the account the panel runs as
+(`whoami /user`), and `--data-root` must equal the panel's `--data-dir`. Pass
+the same `--ports` to both if you change them.
+
+```
+exosphere-agent install --data-root C:\exo\servers --panel-sid S-1-5-21-...
+```
+
+Then, as the panel's account, `exosphere-agent check`, and start the panel with
+`--agent-service`. The panel then needs no admin rights to open firewall ports.
+Remove with `exosphere-agent uninstall`.
+
+This does **not** isolate servers yet: they still run as the panel's account,
+so a server can read the agent key and send the agent the same commands.

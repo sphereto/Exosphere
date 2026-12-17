@@ -2,8 +2,8 @@
 
 What is left, in the order it is planned. Nothing here is a promise of a date.
 
-1. **Agent service.** The agent program, its Windows service and the
-   panel setting that uses it. (Protocol, pipe and key file are written.)
+1. **Agent service.** Written: protocol, pipe, key file, service and
+   the `--agent-service` panel option. Needs trying on a real PC.
 2. **Start servers under their own accounts**, with Job Object limits.
 3. **HTTPS** and safe access from the internet.
 4. **Easy install with a setup wizard** (below).
