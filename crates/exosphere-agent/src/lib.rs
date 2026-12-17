@@ -13,6 +13,7 @@
 mod accounts;
 mod firewall;
 mod keyfile;
+mod launch;
 mod local;
 mod memory;
 mod pipe;
@@ -27,6 +28,9 @@ pub use firewall::{
     FirewallError, MemoryFirewall, UnsupportedFirewall,
 };
 pub use keyfile::{create_or_load_key, is_sid, load_key};
+pub use launch::quote;
+#[cfg(windows)]
+pub use launch::{launch, Running};
 pub use local::LocalAgent;
 pub use memory::MemoryAgent;
 pub use pipe::Timed;

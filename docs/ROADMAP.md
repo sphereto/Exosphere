@@ -4,7 +4,8 @@ What is left, in the order it is planned. Nothing here is a promise of a date.
 
 1. **Agent service.** Written: protocol, pipe, key file, service and
    the `--agent-service` panel option. Needs trying on a real PC.
-2. **Start servers under their own accounts**, with Job Object limits.
+2. **Start servers under their own accounts**, with Job Object limits. The
+   launch itself is written and tested in CI; the panel does not use it yet.
 3. **HTTPS** and safe access from the internet.
 4. **Easy install with a setup wizard** (below).
 5. **Web pages** for the features that have none yet.

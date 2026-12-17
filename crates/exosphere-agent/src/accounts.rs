@@ -9,6 +9,8 @@ pub trait Accounts: Send + Sync {
     /// Makes the account if it is missing and restricts `folder` to it.
     /// Safe to repeat.
     fn create(&self, name: &str, folder: &Path) -> Result<(), String>;
+    /// Sets a new random password and returns it.
+    fn new_password(&self, name: &str) -> Result<String, String>;
     /// Removes the account. Removing a missing one is not an error.
     fn remove(&self, name: &str) -> Result<(), String>;
 }
@@ -27,6 +29,10 @@ impl MemoryAccounts {
 impl Accounts for MemoryAccounts {
     fn create(&self, name: &str, _: &Path) -> Result<(), String> {
         self.note(format!("create {name}"))
+    }
+    fn new_password(&self, name: &str) -> Result<String, String> {
+        self.note(format!("password {name}"))?;
+        Ok("memory".to_string())
     }
     fn remove(&self, name: &str) -> Result<(), String> {
         self.note(format!("remove {name}"))
@@ -47,6 +53,11 @@ $u = Get-LocalUser | Where-Object { $_.Name -eq $env:EXO_NAME }
 if ($u -and $u.Description -ne $mark) { throw 'an account with this name exists that the panel did not make' }
 if ($env:EXO_OP -eq 'remove') {
     if ($u) { Remove-LocalUser -Name $env:EXO_NAME }
+    exit 0
+}
+if ($env:EXO_OP -eq 'password') {
+    if (-not $u) { throw 'the account does not exist' }
+    $u | Set-LocalUser -Password (ConvertTo-SecureString $env:EXO_PASSWORD -AsPlainText -Force)
     exit 0
 }
 if (-not $u) {
@@ -83,11 +94,8 @@ impl PowerShellAccounts {
 #[cfg(windows)]
 impl Accounts for PowerShellAccounts {
     fn create(&self, name: &str, folder: &Path) -> Result<(), String> {
-        // Never stored: starting a server will set a fresh one.
-        let mut random = [0u8; 16];
-        getrandom::fill(&mut random).map_err(|_| "no random numbers")?;
-        let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
-        let password = format!("{hex}Aa1!");
+        // Never stored: starting a server sets a fresh one.
+        let password = random_password()?;
         // icacls does not take the `\\?\` form that `canonicalize` returns.
         let path = folder.to_string_lossy();
         let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
@@ -98,9 +106,23 @@ impl Accounts for PowerShellAccounts {
         )
     }
 
+    fn new_password(&self, name: &str) -> Result<String, String> {
+        let password = random_password()?;
+        self.run("password", name, &[("EXO_PASSWORD", &password)])?;
+        Ok(password)
+    }
+
     fn remove(&self, name: &str) -> Result<(), String> {
         self.run("remove", name, &[])
     }
+}
+
+#[cfg(windows)]
+fn random_password() -> Result<String, String> {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|_| "no random numbers")?;
+    let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("{hex}Aa1!"))
 }
 
 /// This platform's backend, where there is one.

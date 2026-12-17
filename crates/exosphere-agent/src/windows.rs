@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::ffi::{OsStr, OsString};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use exosphere_agent::{
-    create_or_load_key, is_sid, service_agent, service_dir, LocalAgent, PipeServer, PIPE_NAME,
-    SERVICE_NAME,
+    create_or_load_key, is_sid, launch, platform_accounts, service_agent, service_dir, AgentLink,
+    LocalAgent, PipeServer, PIPE_NAME, SERVICE_NAME,
 };
 use exosphere_core::agent::{AgentCommand, AgentPolicy, PortPolicy, ServerId};
 use windows_service::service::{
@@ -56,6 +57,7 @@ pub fn run() -> Result {
         Some("install") => install(&args[1..]),
         Some("uninstall") => uninstall(),
         Some("check") => check(),
+        Some("selftest") => selftest(Path::new(args.get(1).ok_or("give a log file")?)),
         Some("service") => Ok(service_dispatcher::start(SERVICE_NAME, entry)?),
         _ => Err("use: install, check or uninstall".into()),
     }
@@ -155,6 +157,57 @@ fn check() -> Result {
     service_agent()?.send(&AgentCommand::PrepareFolder { server_id })?;
     println!("the agent answered");
     Ok(())
+}
+
+/// For CI, run as the system account: a program started as one server's
+/// account must not be able to read another server's files. Makes and removes
+/// two real accounts.
+fn selftest(log: &Path) -> Result {
+    let report = match isolation() {
+        Ok(output) => format!("PASS\n{output}"),
+        Err(e) => format!("FAIL {e}"),
+    };
+    Ok(std::fs::write(log, report)?)
+}
+
+fn isolation() -> Result<String> {
+    let root = PathBuf::from(format!(
+        r"{}\exosphere-selftest",
+        std::env::var("SystemDrive")?
+    ));
+    let accounts = platform_accounts().ok_or("no accounts here")?;
+    let agent = LocalAgent::new(AgentPolicy::new(PortPolicy::default()), root.clone())
+        .with_accounts(accounts.clone());
+    let ids = [ServerId::new("ci-launch")?, ServerId::new("ci-other")?];
+    let run = || -> Result<String> {
+        for server_id in ids.clone() {
+            agent.send(&AgentCommand::CreateServerAccount { server_id })?;
+        }
+        std::fs::write(root.join("ci-other").join("secret.txt"), "TOPSECRET")?;
+        std::fs::write(root.join("ci-launch").join("mine.txt"), "MINE")?;
+        let name = ids[0].account_name();
+        let password = accounts.new_password(&name)?;
+        let cmd = PathBuf::from(std::env::var("SystemRoot")?).join(r"System32\cmd.exe");
+        let line = r"whoami & type mine.txt & type ..\ci-other\secret.txt";
+        let dir = root.join("ci-launch");
+        let mut running = launch(&name, &password, &cmd, &["/d", "/c", line], &dir)?;
+        let code = running.wait(Duration::from_secs(60))?;
+        let mut output = Vec::new();
+        running.output.read_to_end(&mut output)?;
+        let output = String::from_utf8_lossy(&output).into_owned();
+        // It must run as the account, read its own file and be refused the other.
+        let refused = output.contains("denied") && !output.contains("TOPSECRET");
+        if !output.contains(&name) || !output.contains("MINE") || !refused {
+            return Err(format!("exit {code}: {output}").into());
+        }
+        Ok(output)
+    };
+    let result = run();
+    for server_id in ids.clone() {
+        let _ = agent.send(&AgentCommand::RemoveServerAccount { server_id });
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    result
 }
 
 define_windows_service!(entry, service_main);
