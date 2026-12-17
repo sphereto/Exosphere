@@ -10,6 +10,7 @@ use exosphere_core::agent::{AgentCommand, AgentPolicy, ServerId};
 
 use crate::accounts::Accounts;
 use crate::firewall::{platform_firewall, Firewall, FirewallError};
+use crate::processes::{Processes, Spawner};
 use crate::{AgentError, AgentLink, AgentReply};
 
 /// Validates every command against the agent's policy, then carries out the
@@ -20,6 +21,7 @@ pub struct LocalAgent {
     data_root: PathBuf,
     firewall: Arc<dyn Firewall>,
     accounts: Option<Arc<dyn Accounts>>,
+    processes: Option<Processes>,
 }
 
 impl LocalAgent {
@@ -40,6 +42,7 @@ impl LocalAgent {
             data_root,
             firewall,
             accounts: None,
+            processes: None,
         }
     }
 
@@ -47,6 +50,18 @@ impl LocalAgent {
     /// creates real ones by accident.
     pub fn with_accounts(mut self, accounts: Arc<dyn Accounts>) -> Self {
         self.accounts = Some(accounts);
+        self
+    }
+
+    fn processes(&self, missing: &'static str) -> Result<&Processes, AgentError> {
+        self.processes
+            .as_ref()
+            .ok_or(AgentError::Unsupported(missing))
+    }
+
+    /// Without one the agent cannot run servers.
+    pub fn with_spawner(mut self, spawner: Arc<dyn Spawner>) -> Self {
+        self.processes = Some(Processes::new(spawner));
         self
     }
 
@@ -113,17 +128,52 @@ impl AgentLink for LocalAgent {
                     acl_applied: true,
                 })
             }
-            AgentCommand::RemoveServerAccount { server_id } => self
-                .accounts()?
-                .remove(&server_id.account_name())
+            AgentCommand::RemoveServerAccount { server_id } => {
+                if let Some(processes) = &self.processes {
+                    processes.kill(server_id);
+                }
+                self.accounts()?
+                    .remove(&server_id.account_name())
+                    .map(|()| AgentReply::Done)
+                    .map_err(AgentError::Failed)
+            }
+            AgentCommand::StartProcess {
+                server_id,
+                program,
+                args,
+                env,
+                limits,
+            } => self
+                .processes("StartProcess is not implemented yet")?
+                .start(server_id, program, args, env, limits)
                 .map(|()| AgentReply::Done)
                 .map_err(AgentError::Failed),
-            AgentCommand::StartProcess { .. } => Err(AgentError::Unsupported(
-                "StartProcess is not implemented yet",
-            )),
-            AgentCommand::StopProcess { .. } => Err(AgentError::Unsupported(
-                "StopProcess is not implemented yet",
-            )),
+            AgentCommand::StopProcess { server_id, kill } => {
+                let processes = self.processes("StopProcess is not implemented yet")?;
+                if !kill {
+                    return Err(AgentError::Unsupported(
+                        "no polite stop: type the server's stop command, then kill",
+                    ));
+                }
+                processes.kill(server_id);
+                Ok(AgentReply::Done)
+            }
+            AgentCommand::SendInput { server_id, line } => self
+                .processes("the console is not available")?
+                .input(server_id, line)
+                .map(|()| AgentReply::Done)
+                .map_err(AgentError::Failed),
+            AgentCommand::ReadConsole { server_id, since } => {
+                let (text, next, running, exit) = self
+                    .processes("the console is not available")?
+                    .read(server_id, *since);
+                Ok(AgentReply::Console {
+                    text,
+                    next,
+                    running,
+                    exit,
+                })
+            }
             AgentCommand::OpenFirewallPort {
                 server_id,
                 port,

@@ -120,6 +120,16 @@ pub enum AgentCommand {
         server_id: ServerId,
         kill: bool,
     },
+    /// One line typed into a running server's console.
+    SendInput {
+        server_id: ServerId,
+        line: String,
+    },
+    /// Console output from a position returned by the previous read (or 0).
+    ReadConsole {
+        server_id: ServerId,
+        since: u64,
+    },
     OpenFirewallPort {
         server_id: ServerId,
         port: u16,
@@ -214,7 +224,14 @@ impl AgentCommand {
             AgentCommand::CreateServerAccount { .. }
             | AgentCommand::RemoveServerAccount { .. }
             | AgentCommand::PrepareFolder { .. }
-            | AgentCommand::StopProcess { .. } => Ok(()),
+            | AgentCommand::StopProcess { .. }
+            | AgentCommand::ReadConsole { .. } => Ok(()),
+            AgentCommand::SendInput { line, .. } => {
+                if line.len() > policy.max_arg_len || line.contains(['\0', '\r', '\n']) {
+                    return Err(ProtocolError::BadArg);
+                }
+                Ok(())
+            }
             AgentCommand::OpenFirewallPort { port, .. }
             | AgentCommand::CloseFirewallPort { port, .. } => {
                 if policy.ports.allows(*port) {

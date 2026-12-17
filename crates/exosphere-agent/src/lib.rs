@@ -17,6 +17,7 @@ mod launch;
 mod local;
 mod memory;
 mod pipe;
+mod processes;
 mod service;
 mod wire;
 
@@ -36,6 +37,7 @@ pub use memory::MemoryAgent;
 pub use pipe::Timed;
 #[cfg(windows)]
 pub use pipe::{connect_pipe, PipeServer};
+pub use processes::{Process, Spawned, Spawner};
 pub use service::{service_agent, service_dir, PIPE_NAME, SERVICE_NAME};
 pub use wire::{serve, Key, RemoteAgent};
 
@@ -54,6 +56,13 @@ pub enum AgentReply {
     FolderReady {
         path: PathBuf,
         acl_applied: bool,
+    },
+    /// The answer to `ReadConsole`. `next` is where to read from next.
+    Console {
+        text: String,
+        next: u64,
+        running: bool,
+        exit: Option<u32>,
     },
 }
 

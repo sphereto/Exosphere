@@ -36,7 +36,16 @@ struct Signed {
 #[derive(Serialize, Deserialize)]
 enum Outcome {
     Done,
-    Folder { path: PathBuf, acl_applied: bool },
+    Folder {
+        path: PathBuf,
+        acl_applied: bool,
+    },
+    Console {
+        text: String,
+        next: u64,
+        running: bool,
+        exit: Option<u32>,
+    },
     Refused(String),
     Unsupported,
     Failed(String),
@@ -98,6 +107,17 @@ pub fn serve<S: Read + Write>(stream: S, key: &Key, agent: &dyn AgentLink) -> io
     let outcome = match agent.send(&command) {
         Ok(AgentReply::Done) => Outcome::Done,
         Ok(AgentReply::FolderReady { path, acl_applied }) => Outcome::Folder { path, acl_applied },
+        Ok(AgentReply::Console {
+            text,
+            next,
+            running,
+            exit,
+        }) => Outcome::Console {
+            text,
+            next,
+            running,
+            exit,
+        },
         Err(AgentError::Refused(why)) => Outcome::Refused(why.to_string()),
         Err(AgentError::Unsupported(_)) => Outcome::Unsupported,
         Err(AgentError::Failed(why)) => Outcome::Failed(why),
@@ -163,6 +183,17 @@ where
             Outcome::Folder { path, acl_applied } => {
                 Ok(AgentReply::FolderReady { path, acl_applied })
             }
+            Outcome::Console {
+                text,
+                next,
+                running,
+                exit,
+            } => Ok(AgentReply::Console {
+                text,
+                next,
+                running,
+                exit,
+            }),
             Outcome::Refused(why) => Err(AgentError::Failed(format!("the agent refused: {why}"))),
             Outcome::Unsupported => Err(AgentError::Unsupported("the agent cannot do this yet")),
             Outcome::Failed(why) => Err(AgentError::Failed(why)),
