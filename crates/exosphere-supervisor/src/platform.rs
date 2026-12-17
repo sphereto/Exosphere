@@ -55,6 +55,7 @@ mod imp {
     use super::*;
     use std::ffi::c_void;
     use std::mem::{size_of, zeroed};
+    use std::os::windows::io::{AsRawHandle, BorrowedHandle};
     use std::ptr::null;
 
     use exosphere_core::limits::cpu_rate_hundredths;
@@ -89,6 +90,16 @@ mod imp {
             let process = child
                 .raw_handle()
                 .ok_or_else(|| io::Error::other("process has no handle"))?;
+            // SAFETY: `child` keeps the handle open for this call.
+            let process = unsafe { BorrowedHandle::borrow_raw(process) };
+            Self::attach_handle(process, limits)
+        }
+
+        /// The same for a process that was started some other way.
+        pub fn attach_handle(
+            process: BorrowedHandle<'_>,
+            limits: &ServerLimits,
+        ) -> io::Result<Self> {
             let host_cores = std::thread::available_parallelism()
                 .map(|n| n.get() as u32)
                 .unwrap_or(1);
@@ -132,7 +143,7 @@ mod imp {
                     return Err(io::Error::last_os_error());
                 }
 
-                if AssignProcessToJobObject(job, process as HANDLE) == 0 {
+                if AssignProcessToJobObject(job, process.as_raw_handle() as HANDLE) == 0 {
                     return Err(io::Error::last_os_error());
                 }
                 Ok(this)
@@ -164,4 +175,5 @@ mod imp {
     }
 }
 
-pub(crate) use imp::{prepare, Isolation};
+pub(crate) use imp::prepare;
+pub use imp::Isolation;

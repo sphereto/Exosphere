@@ -43,7 +43,10 @@ impl Accounts for MemoryAccounts {
 /// names, paths and the password arrive in environment variables, so none of
 /// them is ever read as code or shown on a command line.
 #[cfg(windows)]
-pub struct PowerShellAccounts;
+pub struct PowerShellAccounts {
+    /// The panel's account, which keeps full access to every server folder.
+    panel_sid: Option<String>,
+}
 
 #[cfg(windows)]
 const SCRIPT: &str = r"
@@ -65,7 +68,9 @@ if (-not $u) {
     $u = New-LocalUser -Name $env:EXO_NAME -Password $p -Description $mark -PasswordNeverExpires -UserMayNotChangePassword
 }
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-& ($env:SystemRoot + '\System32\icacls.exe') $env:EXO_PATH /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' ('*' + $me + ':(OI)(CI)F') ('*' + $u.SID.Value + ':(OI)(CI)M') | Out-Null
+$grants = @('*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', ('*' + $me + ':(OI)(CI)F'), ('*' + $u.SID.Value + ':(OI)(CI)M'))
+if ($env:EXO_PANEL) { $grants += '*' + $env:EXO_PANEL + ':(OI)(CI)F' }
+& ($env:SystemRoot + '\System32\icacls.exe') $env:EXO_PATH /inheritance:r /grant:r $grants | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'icacls could not restrict the folder' }
 ";
 
@@ -99,10 +104,15 @@ impl Accounts for PowerShellAccounts {
         // icacls does not take the `\\?\` form that `canonicalize` returns.
         let path = folder.to_string_lossy();
         let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+        let panel = self.panel_sid.as_deref().unwrap_or("");
         self.run(
             "create",
             name,
-            &[("EXO_PATH", path), ("EXO_PASSWORD", &password)],
+            &[
+                ("EXO_PATH", path),
+                ("EXO_PASSWORD", &password),
+                ("EXO_PANEL", panel),
+            ],
         )
     }
 
@@ -125,10 +135,16 @@ fn random_password() -> Result<String, String> {
     Ok(format!("{hex}Aa1!"))
 }
 
-/// This platform's backend, where there is one.
-pub fn platform_accounts() -> Option<std::sync::Arc<dyn Accounts>> {
+/// This platform's backend, where there is one. `panel_sid` must pass
+/// [`crate::is_sid`].
+pub fn platform_accounts(panel_sid: Option<&str>) -> Option<std::sync::Arc<dyn Accounts>> {
     #[cfg(windows)]
-    return Some(std::sync::Arc::new(PowerShellAccounts));
+    return Some(std::sync::Arc::new(PowerShellAccounts {
+        panel_sid: panel_sid.filter(|s| crate::is_sid(s)).map(str::to_string),
+    }));
     #[cfg(not(windows))]
-    None
+    {
+        let _ = panel_sid;
+        None
+    }
 }

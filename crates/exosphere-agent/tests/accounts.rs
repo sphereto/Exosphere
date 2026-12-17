@@ -53,8 +53,8 @@ fn a_real_account_is_made_locked_in_and_removed() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let agent =
-        LocalAgent::new(policy(), dir.path().into()).with_accounts(platform_accounts().unwrap());
+    let agent = LocalAgent::new(policy(), dir.path().into())
+        .with_accounts(platform_accounts(None).unwrap());
     let (create, remove) = commands("ci-test");
     agent.send(&create).unwrap();
     agent.send(&create).unwrap();

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Starts a program as a server's own account. The caller must be the system
-//! account. Not yet here: resource limits and stopping a whole process tree.
+//! account, inside a Job Object so its limits apply to everything it starts.
 
 /// One argument as Windows programs split command lines.
 pub fn quote(arg: &str) -> String {
@@ -28,11 +28,13 @@ pub use windows::{launch, Running};
 #[cfg(windows)]
 mod windows {
     use std::io::{self, PipeReader, PipeWriter};
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
     use std::path::Path;
     use std::ptr::{null, null_mut};
     use std::time::Duration;
 
+    use exosphere_core::limits::ServerLimits;
+    use exosphere_supervisor::Isolation;
     use windows_sys::Win32::Foundation::{
         SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0,
     };
@@ -41,21 +43,28 @@ mod windows {
         LOGON32_PROVIDER_DEFAULT,
     };
     use windows_sys::Win32::System::Threading::{
-        CreateProcessAsUserW, GetExitCodeProcess, TerminateProcess, WaitForSingleObject,
-        CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
-        STARTUPINFOW,
+        CreateProcessAsUserW, GetExitCodeProcess, ResumeThread, TerminateProcess,
+        WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
+        PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
     };
 
     use super::quote;
 
     pub struct Running {
         process: OwnedHandle,
+        /// Dropping this ends everything the program started.
+        tree: Isolation,
         pub input: PipeWriter,
         /// Standard output and error together.
         pub output: PipeReader,
     }
 
     impl Running {
+        /// Ends the program and everything it started.
+        pub fn stop(&self) {
+            self.tree.kill_tree();
+        }
+
         /// The exit code. A program still running after `limit` is ended.
         pub fn wait(&self, limit: Duration) -> io::Result<u32> {
             let process = self.process.as_raw_handle() as HANDLE;
@@ -63,7 +72,7 @@ mod windows {
             // SAFETY: `process` is open for as long as `self` is.
             unsafe {
                 if WaitForSingleObject(process, millis) != WAIT_OBJECT_0 {
-                    TerminateProcess(process, 1);
+                    self.stop();
                     return Err(io::Error::new(io::ErrorKind::TimedOut, "it did not finish"));
                 }
                 let mut code = 0;
@@ -123,6 +132,7 @@ mod windows {
         program: &Path,
         args: &[&str],
         dir: &Path,
+        limits: &ServerLimits,
     ) -> io::Result<Running> {
         let token = token(account, password)?;
         let text = |p: &Path| {
@@ -183,18 +193,34 @@ mod windows {
                 null(),
                 null(),
                 1,
-                CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+                CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
                 environment.as_ptr().cast(),
                 dir.as_ptr(),
                 &startup,
                 &mut made,
             ))?;
-            drop(OwnedHandle::from_raw_handle(made.hThread.cast()));
-            Ok(Running {
-                process: OwnedHandle::from_raw_handle(made.hProcess.cast()),
-                input,
-                output,
-            })
+            let thread = OwnedHandle::from_raw_handle(made.hThread.cast());
+            let process = OwnedHandle::from_raw_handle(made.hProcess.cast());
+            // Still suspended, so nothing it starts can escape the job.
+            let tree = Isolation::attach_handle(process.as_handle(), limits).and_then(|tree| {
+                if ResumeThread(thread.as_raw_handle() as HANDLE) == u32::MAX {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(tree)
+                }
+            });
+            match tree {
+                Ok(tree) => Ok(Running {
+                    process,
+                    tree,
+                    input,
+                    output,
+                }),
+                Err(e) => {
+                    TerminateProcess(process.as_raw_handle() as HANDLE, 1);
+                    Err(e)
+                }
+            }
         }
     }
 }

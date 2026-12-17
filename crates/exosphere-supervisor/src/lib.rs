@@ -7,5 +7,8 @@ mod console;
 mod platform;
 mod process;
 
+#[cfg(windows)]
+pub use platform::Isolation;
+
 pub use console::{Console, ConsoleLine, Stream};
 pub use process::{ManagedProcess, ProcState, SendError, StopOutcome, SupervisorConfig};

@@ -11,6 +11,7 @@ use exosphere_agent::{
     LocalAgent, PipeServer, PIPE_NAME, SERVICE_NAME,
 };
 use exosphere_core::agent::{AgentCommand, AgentPolicy, PortPolicy, ServerId};
+use exosphere_core::limits::ServerLimits;
 use windows_service::service::{
     ServiceAccess, ServiceControl, ServiceControlAccept, ServiceErrorControl, ServiceExitCode,
     ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
@@ -171,11 +172,18 @@ fn selftest(log: &Path) -> Result {
 }
 
 fn isolation() -> Result<String> {
+    // Stands in for the panel's account: LOCAL SERVICE.
+    const PANEL: &str = "S-1-5-19";
+    let limits = ServerLimits {
+        memory_mib: 512,
+        cpu_cores: 1,
+        disk_gib: 1,
+    };
     let root = PathBuf::from(format!(
         r"{}\exosphere-selftest",
         std::env::var("SystemDrive")?
     ));
-    let accounts = platform_accounts().ok_or("no accounts here")?;
+    let accounts = platform_accounts(Some(PANEL)).ok_or("no accounts here")?;
     let agent = LocalAgent::new(AgentPolicy::new(PortPolicy::default()), root.clone())
         .with_accounts(accounts.clone());
     let ids = [ServerId::new("ci-launch")?, ServerId::new("ci-other")?];
@@ -190,7 +198,7 @@ fn isolation() -> Result<String> {
         let cmd = PathBuf::from(std::env::var("SystemRoot")?).join(r"System32\cmd.exe");
         let line = r"whoami & type mine.txt & type ..\ci-other\secret.txt";
         let dir = root.join("ci-launch");
-        let mut running = launch(&name, &password, &cmd, &["/d", "/c", line], &dir)?;
+        let mut running = launch(&name, &password, &cmd, &["/d", "/c", line], &dir, &limits)?;
         let code = running.wait(Duration::from_secs(60))?;
         let mut output = Vec::new();
         running.output.read_to_end(&mut output)?;
@@ -200,6 +208,27 @@ fn isolation() -> Result<String> {
         if !output.contains(&name) || !output.contains("MINE") || !refused {
             return Err(format!("exit {code}: {output}").into());
         }
+        let acl = Command::new("icacls").arg(&dir).output()?;
+        if !String::from_utf8_lossy(&acl.stdout).contains("LOCAL SERVICE") {
+            return Err("the panel's account was not given access".into());
+        }
+        // `cmd` leaves at once; `ping` stays and holds the output open.
+        let line = "start /b ping -n 60 127.0.0.1";
+        let password = accounts.new_password(&name)?;
+        let running = launch(&name, &password, &cmd, &["/d", "/c", line], &dir, &limits)?;
+        let mut reader = running.output.try_clone()?;
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = reader.read_to_end(&mut Vec::new());
+            let _ = done.send(());
+        });
+        if finished.recv_timeout(Duration::from_secs(3)).is_ok() {
+            return Err("nothing was left running to stop".into());
+        }
+        running.stop();
+        finished
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|_| "a child process outlived Stop")?;
         Ok(output)
     };
     let result = run();

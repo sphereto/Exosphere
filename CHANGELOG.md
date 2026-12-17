@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The build workflow asked cargo for a package called `exosphere-panel`, which does not exist. The package is `exosphere-web`; `exosphere-panel` is the program inside it.
 
 ### Added
+- Agent: memory and CPU limits and whole-tree stop for programs it starts; the panel keeps access to locked folders.
 - Agent: starts a program as a server's account (not used by the panel yet).
 - `exosphere-agent` Windows service and the panel option `--agent-service`.
 - Agent: Windows named pipe and locked key file for the protocol (not used yet).
