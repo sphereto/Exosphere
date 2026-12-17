@@ -16,8 +16,10 @@ The `exosphere-agent` crate provides:
 - `MemoryAgent`, a test double that records commands.
 
 `wire.rs` can carry commands over any byte stream, with both sides proving they
-hold a shared key. No named pipe, key file or service uses it yet, so the panel
-still calls `LocalAgent` in-process.
+hold a shared key. On Windows it can run over a named pipe that only the
+system, administrators and the panel's account can open, and the key lives in a
+file locked the same way. No program or service starts the pipe yet, so the
+panel still calls `LocalAgent` in-process.
 
 ## What is implemented
 

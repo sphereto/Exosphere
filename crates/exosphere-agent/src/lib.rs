@@ -12,8 +12,10 @@
 
 mod accounts;
 mod firewall;
+mod keyfile;
 mod local;
 mod memory;
+mod pipe;
 mod wire;
 
 pub use accounts::{platform_accounts, Accounts, MemoryAccounts};
@@ -23,8 +25,12 @@ pub use firewall::{
     is_exosphere_rule, netsh_add, netsh_delete, netsh_show, platform_firewall, Firewall,
     FirewallError, MemoryFirewall, UnsupportedFirewall,
 };
+pub use keyfile::{create_or_load_key, is_sid, load_key};
 pub use local::LocalAgent;
 pub use memory::MemoryAgent;
+pub use pipe::Timed;
+#[cfg(windows)]
+pub use pipe::{connect_pipe, PipeServer};
 pub use wire::{serve, Key, RemoteAgent};
 
 use std::path::PathBuf;

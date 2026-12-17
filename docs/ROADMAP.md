@@ -2,8 +2,8 @@
 
 What is left, in the order it is planned. Nothing here is a promise of a date.
 
-1. **Agent service.** Named pipe, key file readable only by the panel and
-   administrators, timeouts, Windows service. (The signed protocol is written.)
+1. **Agent service.** The agent program, its Windows service and the
+   panel setting that uses it. (Protocol, pipe and key file are written.)
 2. **Start servers under their own accounts**, with Job Object limits.
 3. **HTTPS** and safe access from the internet.
 4. **Easy install with a setup wizard** (below).
