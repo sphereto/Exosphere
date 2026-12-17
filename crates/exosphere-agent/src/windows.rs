@@ -4,13 +4,15 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use exosphere_agent::{
-    create_or_load_key, is_sid, launch, platform_accounts, service_agent, service_dir, AgentLink,
-    LocalAgent, PipeServer, PIPE_NAME, SERVICE_NAME,
+    create_or_load_key, is_sid, launch, platform_accounts, service_agent, service_dir,
+    AccountSpawner, Accounts, AgentLink, AgentReply, LocalAgent, PipeServer, PIPE_NAME,
+    SERVICE_NAME,
 };
-use exosphere_core::agent::{AgentCommand, AgentPolicy, PortPolicy, ServerId};
+use exosphere_core::agent::{AgentCommand, AgentPolicy, PortPolicy, ProgramRef, ServerId};
 use exosphere_core::limits::ServerLimits;
 use windows_service::service::{
     ServiceAccess, ServiceControl, ServiceControlAccept, ServiceErrorControl, ServiceExitCode,
@@ -26,10 +28,13 @@ struct Options {
     data_root: PathBuf,
     panel_sid: String,
     ports: Option<String>,
+    /// `name=path` pairs, such as `java=C:\...\java.exe`.
+    runtimes: Vec<String>,
 }
 
 fn options(args: &[String]) -> Result<Options> {
     let (mut data_root, mut panel_sid, mut ports) = (None, None, None);
+    let mut runtimes = Vec::new();
     for pair in args.chunks(2) {
         let [name, value] = pair else {
             return Err(format!("{} needs a value", pair[0]).into());
@@ -38,6 +43,10 @@ fn options(args: &[String]) -> Result<Options> {
             "--data-root" => data_root = Some(std::path::absolute(value)?),
             "--panel-sid" => panel_sid = Some(value.clone()),
             "--ports" => ports = Some(value.clone()),
+            "--runtime" => {
+                runtime(value)?;
+                runtimes.push(value.clone());
+            }
             other => return Err(format!("unknown option {other}").into()),
         }
     }
@@ -49,7 +58,17 @@ fn options(args: &[String]) -> Result<Options> {
         data_root: data_root.ok_or("--data-root is required")?,
         panel_sid,
         ports,
+        runtimes,
     })
+}
+
+fn runtime(pair: &str) -> Result<(String, PathBuf)> {
+    let (name, path) = pair.split_once('=').ok_or("--runtime is name=path")?;
+    let path = PathBuf::from(path);
+    if !path.is_absolute() || !path.is_file() {
+        return Err(format!("--runtime {name}: give the full path of the program").into());
+    }
+    Ok((name.to_string(), path))
 }
 
 pub fn run() -> Result {
@@ -117,6 +136,9 @@ fn install(args: &[String]) -> Result {
     if let Some(ports) = o.ports {
         PortPolicy::parse(&ports).map_err(|e| format!("--ports: {e}"))?;
         launch.extend(["--ports".into(), ports.into()]);
+    }
+    for pair in o.runtimes {
+        launch.extend(["--runtime".into(), pair.into()]);
     }
     let manager = ServiceManager::local_computer(
         None::<&str>,
@@ -198,8 +220,16 @@ fn isolation() -> Result<String> {
         let cmd = PathBuf::from(std::env::var("SystemRoot")?).join(r"System32\cmd.exe");
         let line = r"whoami & type mine.txt & type ..\ci-other\secret.txt";
         let dir = root.join("ci-launch");
-        let mut running = launch(&name, &password, &cmd, &["/d", "/c", line], &dir, &limits)?;
-        let code = running.wait(Duration::from_secs(60))?;
+        let mut running = launch(
+            &name,
+            &password,
+            &cmd,
+            &["/d", "/c", line],
+            &dir,
+            &limits,
+            &[],
+        )?;
+        let code = running.process.wait(Duration::from_secs(60))?;
         let mut output = Vec::new();
         running.output.read_to_end(&mut output)?;
         let output = String::from_utf8_lossy(&output).into_owned();
@@ -212,10 +242,19 @@ fn isolation() -> Result<String> {
         if !String::from_utf8_lossy(&acl.stdout).contains("LOCAL SERVICE") {
             return Err("the panel's account was not given access".into());
         }
+        console(&root, &accounts, &limits)?;
         // `cmd` leaves at once; `ping` stays and holds the output open.
         let line = "start /b ping -n 60 127.0.0.1";
         let password = accounts.new_password(&name)?;
-        let running = launch(&name, &password, &cmd, &["/d", "/c", line], &dir, &limits)?;
+        let running = launch(
+            &name,
+            &password,
+            &cmd,
+            &["/d", "/c", line],
+            &dir,
+            &limits,
+            &[],
+        )?;
         let mut reader = running.output.try_clone()?;
         let (done, finished) = mpsc::channel();
         std::thread::spawn(move || {
@@ -225,7 +264,7 @@ fn isolation() -> Result<String> {
         if finished.recv_timeout(Duration::from_secs(3)).is_ok() {
             return Err("nothing was left running to stop".into());
         }
-        running.stop();
+        running.process.stop();
         finished
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| "a child process outlived Stop")?;
@@ -237,6 +276,58 @@ fn isolation() -> Result<String> {
     }
     let _ = std::fs::remove_dir_all(&root);
     result
+}
+
+/// Types into a real program through the agent's own commands.
+fn console(root: &Path, accounts: &Arc<dyn Accounts>, limits: &ServerLimits) -> Result {
+    let cmd = PathBuf::from(std::env::var("SystemRoot")?).join(r"System32\cmd.exe");
+    let spawner = AccountSpawner {
+        accounts: accounts.clone(),
+        runtimes: [("cmd".to_string(), cmd)].into(),
+    };
+    let agent = LocalAgent::new(AgentPolicy::new(PortPolicy::default()), root.into())
+        .with_spawner(Arc::new(spawner));
+    let id = || ServerId::new("ci-launch");
+    agent.send(&AgentCommand::StartProcess {
+        server_id: id()?,
+        program: ProgramRef::Runtime { name: "cmd".into() },
+        args: vec!["/d".into()],
+        env: vec![],
+        limits: *limits,
+    })?;
+    for line in ["echo from-the-console", "exit"] {
+        agent.send(&AgentCommand::SendInput {
+            server_id: id()?,
+            line: line.into(),
+        })?;
+    }
+    let (mut all, mut since) = (String::new(), 0);
+    for _ in 0..150 {
+        std::thread::sleep(Duration::from_millis(200));
+        let read = AgentCommand::ReadConsole {
+            server_id: id()?,
+            since,
+        };
+        let AgentReply::Console {
+            text,
+            next,
+            running,
+            ..
+        } = agent.send(&read)?
+        else {
+            return Err("no console came back".into());
+        };
+        all += &text;
+        since = next;
+        if !running && text.is_empty() {
+            break;
+        }
+    }
+    if all.contains("from-the-console") {
+        Ok(())
+    } else {
+        Err(format!("the console showed: {all}").into())
+    }
 }
 
 define_windows_service!(entry, service_main);
@@ -275,9 +366,18 @@ fn serve() -> Result {
             Some(p) => PortPolicy::parse(&p).map_err(|e| e.to_string())?,
             None => PortPolicy::default(),
         };
-        // No accounts backend yet: locking folders waits until servers can
-        // be started under their accounts.
-        let agent = LocalAgent::new(AgentPolicy::new(ports), o.data_root);
+        let accounts = platform_accounts(Some(&o.panel_sid)).ok_or("no accounts here")?;
+        let spawner = AccountSpawner {
+            accounts: accounts.clone(),
+            runtimes: o
+                .runtimes
+                .iter()
+                .map(|p| runtime(p))
+                .collect::<Result<_>>()?,
+        };
+        let agent = LocalAgent::new(AgentPolicy::new(ports), o.data_root)
+            .with_accounts(accounts)
+            .with_spawner(Arc::new(spawner));
         Ok((PipeServer::bind(PIPE_NAME, &o.panel_sid)?, key, agent))
     };
     match ready() {

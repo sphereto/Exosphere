@@ -143,11 +143,16 @@ impl AgentLink for LocalAgent {
                 args,
                 env,
                 limits,
-            } => self
-                .processes("StartProcess is not implemented yet")?
-                .start(server_id, program, args, env, limits)
-                .map(|()| AgentReply::Done)
-                .map_err(AgentError::Failed),
+            } => {
+                let processes = self.processes("StartProcess is not implemented yet")?;
+                let AgentReply::FolderReady { path, .. } = self.prepare_folder(server_id)? else {
+                    return Err(AgentError::Failed("no server folder".into()));
+                };
+                processes
+                    .start(server_id, &path, program, args, env, limits)
+                    .map(|()| AgentReply::Done)
+                    .map_err(AgentError::Failed)
+            }
             AgentCommand::StopProcess { server_id, kill } => {
                 let processes = self.processes("StopProcess is not implemented yet")?;
                 if !kill {

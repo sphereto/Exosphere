@@ -107,3 +107,13 @@ Remove with `exosphere-agent uninstall`.
 
 This does **not** isolate servers yet: they still run as the panel's account,
 so a server can read the agent key and send the agent the same commands.
+
+To let the service run Java servers, add the full path of `java.exe` at install,
+in a folder every account can read (Program Files is one):
+
+```
+--runtime java=C:\Program Files\...\bin\java.exe
+```
+
+Starting a server through the agent makes its account if needed and locks its
+folder. The panel does not ask for this yet.

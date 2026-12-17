@@ -23,15 +23,19 @@ pub fn quote(arg: &str) -> String {
 }
 
 #[cfg(windows)]
-pub use windows::{launch, Running};
+pub use windows::{launch, AccountSpawner, Child, Running};
 
 #[cfg(windows)]
 mod windows {
+    use std::collections::HashMap;
     use std::io::{self, PipeReader, PipeWriter};
     use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
+    use std::sync::Arc;
     use std::time::Duration;
+
+    use exosphere_core::agent::{ProgramRef, ServerId};
 
     use exosphere_core::limits::ServerLimits;
     use exosphere_supervisor::Isolation;
@@ -49,17 +53,88 @@ mod windows {
     };
 
     use super::quote;
+    use crate::{Accounts, Process, Spawned, Spawner};
+
+    /// Starts each server as its own account, making and locking it first.
+    pub struct AccountSpawner {
+        pub accounts: Arc<dyn Accounts>,
+        /// Where named runtimes such as `java` are installed.
+        pub runtimes: HashMap<String, PathBuf>,
+    }
+
+    impl Spawner for AccountSpawner {
+        fn spawn(
+            &self,
+            server: &ServerId,
+            dir: &Path,
+            program: &ProgramRef,
+            args: &[String],
+            env: &[(String, String)],
+            limits: &ServerLimits,
+        ) -> Result<Spawned, String> {
+            let program = match program {
+                ProgramRef::Runtime { name } => self
+                    .runtimes
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| format!("no runtime called {name} is set up"))?,
+                ProgramRef::ServerFile { path } => {
+                    let file = dir.join(path).canonicalize().map_err(|e| e.to_string())?;
+                    let inside = dir.canonicalize().map_err(|e| e.to_string())?;
+                    if !file.starts_with(inside) {
+                        return Err("the program is outside the server folder".into());
+                    }
+                    file
+                }
+            };
+            let account = server.account_name();
+            self.accounts.create(&account, dir)?;
+            let password = self.accounts.new_password(&account)?;
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let running = launch(&account, &password, &program, &args, dir, limits, env)
+                .map_err(|e| format!("cannot start it: {e}"))?;
+            Ok(Spawned {
+                input: Box::new(running.input),
+                output: Box::new(running.output),
+                process: running.process,
+            })
+        }
+    }
+
+    /// A started program. Dropping it ends everything it started.
+    pub struct Child {
+        process: OwnedHandle,
+        tree: Isolation,
+    }
 
     pub struct Running {
-        process: OwnedHandle,
-        /// Dropping this ends everything the program started.
-        tree: Isolation,
+        pub process: Arc<Child>,
         pub input: PipeWriter,
         /// Standard output and error together.
         pub output: PipeReader,
     }
 
-    impl Running {
+    impl Process for Child {
+        fn kill(&self) {
+            self.stop();
+        }
+
+        fn exit_code(&self) -> Option<u32> {
+            let process = self.process.as_raw_handle() as HANDLE;
+            let mut code = 0;
+            // SAFETY: `process` is open for as long as `self` is.
+            let ended = unsafe {
+                WaitForSingleObject(process, 0) == WAIT_OBJECT_0
+                    && GetExitCodeProcess(process, &mut code) != 0
+            };
+            ended.then(|| {
+                self.stop(); // whatever it left running
+                code
+            })
+        }
+    }
+
+    impl Child {
         /// Ends the program and everything it started.
         pub fn stop(&self) {
             self.tree.kill_tree();
@@ -133,6 +208,7 @@ mod windows {
         args: &[&str],
         dir: &Path,
         limits: &ServerLimits,
+        env: &[(String, String)],
     ) -> io::Result<Running> {
         let token = token(account, password)?;
         let text = |p: &Path| {
@@ -147,17 +223,29 @@ mod windows {
         let mut line = wide(&line.join(" "));
 
         let root = std::env::var("SystemRoot").map_err(io::Error::other)?;
-        let environment: Vec<u16> = [
+        let mut pairs = vec![
             format!(r"PATH={root}\System32;{root}"),
             format!("SystemRoot={root}"),
             format!("TEMP={dir}"),
             format!("TMP={dir}"),
             format!("USERPROFILE={dir}"),
-        ]
-        .iter()
-        .flat_map(|pair| wide(pair))
-        .chain([0])
-        .collect();
+        ];
+        // What is set above cannot be replaced by the request.
+        for (name, value) in env {
+            let set = |p: &String| {
+                p.split('=')
+                    .next()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            };
+            if !pairs.iter().any(set) {
+                pairs.push(format!("{name}={value}"));
+            }
+        }
+        let environment: Vec<u16> = pairs
+            .iter()
+            .flat_map(|pair| wide(pair))
+            .chain([0])
+            .collect();
 
         let (input_read, input) = io::pipe()?;
         let (output, output_write) = io::pipe()?;
@@ -211,8 +299,7 @@ mod windows {
             });
             match tree {
                 Ok(tree) => Ok(Running {
-                    process,
-                    tree,
+                    process: Arc::new(Child { process, tree }),
                     input,
                     output,
                 }),

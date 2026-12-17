@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
+use std::path::Path;
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -33,6 +34,7 @@ pub trait Spawner: Send + Sync {
     fn spawn(
         &self,
         server: &ServerId,
+        dir: &Path,
         program: &ProgramRef,
         args: &[String],
         env: &[(String, String)],
@@ -109,6 +111,7 @@ impl Processes {
     pub(crate) fn start(
         &self,
         id: &ServerId,
+        dir: &Path,
         program: &ProgramRef,
         args: &[String],
         env: &[(String, String)],
@@ -122,7 +125,7 @@ impl Processes {
             }
             old.process.kill(); // anything it left behind
         }
-        let spawned = self.spawner.spawn(id, program, args, env, limits)?;
+        let spawned = self.spawner.spawn(id, dir, program, args, env, limits)?;
         let console = server.console.clone();
         let mut output = spawned.output;
         std::thread::spawn(move || {

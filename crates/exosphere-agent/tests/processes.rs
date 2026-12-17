@@ -25,6 +25,7 @@ impl Spawner for Echo {
     fn spawn(
         &self,
         _: &ServerId,
+        _: &std::path::Path,
         _: &ProgramRef,
         _: &[String],
         _: &[(String, String)],
