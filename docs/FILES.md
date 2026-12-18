@@ -109,5 +109,5 @@ tested on Linux only.
 `flate2` with its pure-Rust `rust_backend` (miniz_oxide). Stored and Deflate
 entries only. No encryption, bzip2, zstd or lzma. Every new package in the
 lockfile is MIT or Apache-2.0 (or offers them in an `OR`). `zip` 9.9 declares
-rust-version 1.89, above the workspace's `rust-version = 1.80`; the lockfile
-already held packages needing 1.88.
+rust-version 1.89. The workspace's `rust-version` is now 1.95, which `sysinfo`
+0.40 needs.

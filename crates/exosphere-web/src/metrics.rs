@@ -81,12 +81,22 @@ fn thin(list: &mut Vec<Sample>, now: u64) {
 }
 
 /// Kept between ticks: CPU use is the difference between two readings.
-#[derive(Default)]
 pub struct Sampler {
     system: System,
     seen: HashSet<u32>,
     /// Set once there is an earlier CPU reading to compare with.
     primed: bool,
+}
+
+impl Sampler {
+    /// Fails where the system will not say how busy it is.
+    pub fn new() -> Result<Self, String> {
+        Ok(Self {
+            system: System::new().map_err(|e| e.to_string())?,
+            seen: HashSet::new(),
+            primed: false,
+        })
+    }
 }
 
 /// Takes one reading of every running server.
@@ -158,7 +168,13 @@ pub fn metrics_tick(shared: &Arc<Shared>, sampler: &mut Sampler) {
 
 /// Samples for as long as the panel runs.
 pub async fn run_metrics(shared: Arc<Shared>) {
-    let mut sampler = Sampler::default();
+    let mut sampler = match Sampler::new() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("exosphere: metrics are off: {e}");
+            return;
+        }
+    };
     let mut every = tokio::time::interval(Duration::from_secs(EVERY));
     loop {
         every.tick().await;
@@ -229,9 +245,8 @@ pub(crate) async fn export(
 fn disk_of(path: &std::path::Path) -> Option<(u64, u64)> {
     // Not `canonicalize`: on Windows its `\\?\` form matches no mount point.
     let path = std::path::absolute(path).ok()?;
-    let disks = Disks::new_with_refreshed_list();
+    let disks = Disks::new_with_refreshed_list().ok()?;
     let disk = disks
-        .list()
         .iter()
         .filter(|d| path.starts_with(d.mount_point()))
         .max_by_key(|d| d.mount_point().as_os_str().len())?;
@@ -256,9 +271,12 @@ pub(crate) async fn host(
     }
     let samples = st.shared.metrics.since(HOST, (st.shared.now)());
     let fresh = (st.shared.now)().saturating_sub(3 * EVERY);
-    let mut system = System::new();
-    system.refresh_memory();
-    system.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+    // Null where the system cannot be asked.
+    let system = System::new().ok().map(|mut system| {
+        system.refresh_memory();
+        system.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+        system
+    });
     let disk = st
         .shared
         .cfg
@@ -278,8 +296,8 @@ pub(crate) async fn host(
         json!({
             "current": samples.last().filter(|s| s.t >= fresh),
             "samples": samples,
-            "cpu_cores": system.cpus().len(),
-            "memory_total": system.total_memory(),
+            "cpu_cores": system.as_ref().map(|s| s.cpus().len()),
+            "memory_total": system.as_ref().map(System::total_memory),
             "disk": disk.map(|(total, free)| json!({ "total": total, "free": free })),
             "budget": budget,
             "allocated": { "memory_mib": memory, "cpu_cores": cores, "disk_gib": disk_gib },

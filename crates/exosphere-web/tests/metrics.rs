@@ -20,7 +20,7 @@ async fn a_running_server_is_sampled_and_only_readers_see_it() {
 
     let path = "/api/servers/survival/metrics";
     let csv = "/api/servers/survival/metrics/export";
-    let mut sampler = exosphere_web::Sampler::default();
+    let mut sampler = exosphere_web::Sampler::new().unwrap();
     exosphere_web::metrics_tick(&w.shared, &mut sampler);
     assert_eq!(alice.get(path).body["samples"], json!([]));
     exosphere_web::metrics_tick(&w.shared, &mut sampler);
@@ -58,7 +58,7 @@ async fn only_the_administrator_reads_the_whole_pc() {
     let dir = tempfile::tempdir().unwrap();
     let w = runtime_world(dir.path(), true, vec![PUBLIC_HOST.into()]);
     let mut admin = with_server(&w);
-    let mut sampler = exosphere_web::Sampler::default();
+    let mut sampler = exosphere_web::Sampler::new().unwrap();
     exosphere_web::metrics_tick(&w.shared, &mut sampler);
     exosphere_web::metrics_tick(&w.shared, &mut sampler);
 

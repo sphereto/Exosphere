@@ -462,7 +462,7 @@ when the panel stops.
 ## Whole PC (admin door only)
 
 `GET /api/admin/host` returns `current` and `samples` (as above, for the whole
-PC: `cpu` is again percent of one core), `cpu_cores`, `memory_total`, `disk`
+PC: `cpu` is again percent of one core), `cpu_cores` and `memory_total` (null if the system cannot be asked), `disk`
 (`total` and `free` bytes of the disk holding the servers folder, or null),
 `budget` (or null) and `allocated`, the sum of every server's limits. There is
 no CSV export for the whole PC.
