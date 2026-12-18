@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use exosphere_agent::wizard::{ask, describe, script, suggest, Machine, Plan};
+use exosphere_agent::wizard::{ask, describe, panel_args, suggest, Machine, Plan};
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows_sys::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
@@ -53,25 +53,13 @@ fn machine() -> Result<Machine> {
         );
         (m.ullTotalPhys, free)
     };
-    let who = Command::new("whoami")
-        .args(["/user", "/fo", "csv", "/nh"])
-        .output()?;
-    let who = String::from_utf8_lossy(&who.stdout).into_owned();
-    let sid = who
-        .trim()
-        .rsplit(',')
-        .next()
-        .unwrap_or("")
-        .trim_matches('"')
-        .to_string();
     Ok(Machine {
         ram_mib: ram >> 20,
         cores: std::thread::available_parallelism().map_or(2, |n| n.get() as u32),
         free_gib: free >> 30,
         java: find_java(),
-        sid,
         system_drive: PathBuf::from(drive),
-        app_data: PathBuf::from(env("LOCALAPPDATA")?),
+        program_data: PathBuf::from(env("ProgramData")?),
     })
 }
 
@@ -127,7 +115,7 @@ fn post_setup(admin: &str, user: &str, pass: &str) -> Result {
         }
     }
     let mut stream =
-        stream.ok_or("the panel did not start. Open Start Exosphere on your desktop to see why")?;
+        stream.ok_or("the panel did not start. See panel.log in C:\\ProgramData\\Exosphere")?;
     let body = serde_json::json!({ "username": user, "password": pass }).to_string();
     write!(
         stream,
@@ -147,54 +135,39 @@ fn post_setup(admin: &str, user: &str, pass: &str) -> Result {
     }
 }
 
-fn install(p: &Plan, here: &Path, launch: bool) -> Result<PathBuf> {
-    let target = PathBuf::from(env("ProgramFiles")?).join("Exosphere");
-    std::fs::create_dir_all(&target).map_err(|e| {
-        format!(
-            "cannot write to {} ({e}). Run this as administrator",
-            target.display()
-        )
-    })?;
-    let panel = target.join("exosphere-panel.exe");
-    std::fs::copy(here.join("exosphere-panel.exe"), &panel)
-        .map_err(|e| format!("exosphere-panel.exe must sit beside this installer ({e})"))?;
-    for dir in [
-        &p.data_root,
-        &p.backups_dir,
-        p.db.parent().unwrap_or(&p.data_root),
-    ] {
-        std::fs::create_dir_all(dir)?;
-    }
-    println!("Installing the agent service...");
-    let mut agent = Command::new(here.join("exosphere-agent.exe"));
-    agent
-        .args(["install", "--data-root"])
+fn install(p: &Plan, here: &Path) -> Result {
+    println!("Installing the agent and the panel as services...");
+    let mut cmd = Command::new(here.join("exosphere-agent.exe"));
+    cmd.arg("install-panel")
+        .arg("--data-root")
         .arg(&p.data_root)
-        .args(["--panel-sid", &p.panel_sid]);
+        .arg("--state-dir")
+        .arg(&p.state_dir)
+        .arg("--grant")
+        .arg(&p.backups_dir)
+        .arg("--panel-exe")
+        .arg(here.join("exosphere-panel.exe"));
     if let Some(ports) = &p.ports {
-        agent.args(["--ports", ports]);
+        cmd.args(["--ports", ports]);
     }
     if let Some(java) = &p.java {
-        agent
-            .arg("--runtime")
-            .arg(format!("java={}", java.display()));
+        cmd.arg("--runtime").arg(format!("java={}", java.display()));
     }
-    if !agent.status()?.success() {
-        return Err("the agent service could not be installed".into());
+    cmd.arg("--").args(panel_args(p));
+    if !cmd.status()?.success() {
+        return Err("the services could not be installed".into());
     }
-    let start = target.join("Start Exosphere.cmd");
-    std::fs::write(&start, script(p, &panel))?;
+    // A shortcut to the administrator page.
     if let Ok(profile) = env("USERPROFILE") {
-        let desktop = Path::new(&profile)
+        let link = Path::new(&profile)
             .join("Desktop")
-            .join("Start Exosphere.cmd");
-        let _ = std::fs::write(desktop, format!("@call \"{}\"\r\n", start.display()));
+            .join("Exosphere administrator.url");
+        let _ = std::fs::write(
+            link,
+            format!("[InternetShortcut]\r\nURL=http://{}\r\n", p.admin),
+        );
     }
-    if launch {
-        // Through Explorer, so the panel runs as you and not as administrator.
-        Command::new("explorer.exe").arg(&start).spawn()?;
-    }
-    Ok(start)
+    Ok(())
 }
 
 pub fn run() -> Result {
@@ -207,6 +180,12 @@ pub fn run() -> Result {
         .to_path_buf();
     let mut input = io::stdin().lock();
 
+    let installed = Command::new("sc.exe")
+        .args(["query", "ExosphereAgent"])
+        .output()?;
+    if installed.status.success() {
+        return Err("Exosphere is already installed here. To start over, run exosphere-agent.exe uninstall as administrator first".into());
+    }
     println!("Exosphere setup\n");
     let mut plan = suggest(&machine()?);
     if has("--advanced") {
@@ -225,9 +204,9 @@ pub fn run() -> Result {
         )?;
         Some(login)
     };
-    let start = install(&plan, &here, launch)?;
+    install(&plan, &here)?;
     if launch {
-        println!("Starting the panel...");
+        println!("Waiting for the panel to start...");
         if let Some((user, pass)) = admin {
             post_setup(&plan.admin, &user, &pass)?;
             Command::new("explorer.exe")
@@ -238,9 +217,6 @@ pub fn run() -> Result {
             );
         }
     }
-    println!(
-        "\nTo start the panel again, use \"Start Exosphere\" on your desktop ({}).",
-        start.display()
-    );
+    println!("\nThe panel is a Windows service now: it starts with this PC. Use \"Exosphere administrator\" on your desktop to open it.");
     Ok(())
 }

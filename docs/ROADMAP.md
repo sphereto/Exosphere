@@ -7,10 +7,9 @@ What is left, in the order it is planned. Nothing here is a promise of a date.
 2. **Start servers under their own accounts**, with Job Object limits. The
    launch itself is written and tested in CI; the panel does not use it yet.
 3. **HTTPS** and safe access from the internet.
-4. **Easy install with a setup wizard** (below). First part written: a
-   console wizard, `exosphere-setup`. Not yet: the panel as a Windows service,
-   a browser wizard, HTTPS. The panel service itself is written
-   (`install-panel`); the wizard does not use it yet.
+4. **Easy install with a setup wizard** (below). Written: a console
+   wizard, `exosphere-setup`, which installs the panel as a service. Not yet: a
+   browser wizard, HTTPS.
 5. **Web pages** for the features that have none yet.
 
 ## Easy install with a setup wizard

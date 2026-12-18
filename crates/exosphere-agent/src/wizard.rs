@@ -13,15 +13,15 @@ pub struct Machine {
     pub cores: u32,
     pub free_gib: u64,
     pub java: Option<PathBuf>,
-    /// The account that will run the panel.
-    pub sid: String,
     pub system_drive: PathBuf,
-    pub app_data: PathBuf,
+    pub program_data: PathBuf,
 }
 
 pub struct Plan {
     pub data_root: PathBuf,
     pub backups_dir: PathBuf,
+    /// The panel's database and key: locked to the panel's own account.
+    pub state_dir: PathBuf,
     pub db: PathBuf,
     pub ports: Option<String>,
     pub memory_mib: u64,
@@ -29,7 +29,6 @@ pub struct Plan {
     pub cpu_cores: u32,
     pub disk_gib: u64,
     pub java: Option<PathBuf>,
-    pub panel_sid: String,
     pub public: String,
     pub admin: String,
 }
@@ -37,17 +36,18 @@ pub struct Plan {
 /// Quick setup: sensible for a PC that does other things too.
 pub fn suggest(m: &Machine) -> Plan {
     let base = m.system_drive.join("Exosphere");
+    let state = m.program_data.join("Exosphere-panel");
     Plan {
         data_root: base.join("servers"),
         backups_dir: base.join("backups"),
-        db: m.app_data.join("Exosphere").join("panel.db"),
+        state_dir: state.clone(),
+        db: state.join("panel.db"),
         ports: None,
         memory_mib: m.ram_mib * 3 / 4,
         reserved_mib: (m.ram_mib / 4).min(1024),
         cpu_cores: m.cores,
         disk_gib: m.free_gib * 8 / 10,
         java: m.java.clone(),
-        panel_sid: m.sid.clone(),
         public: "127.0.0.1:8080".into(),
         admin: "127.0.0.1:8745".into(),
     }
@@ -180,20 +180,31 @@ pub fn ask(mut p: Plan, input: &mut impl BufRead, out: &mut impl Write) -> io::R
     Ok(p)
 }
 
-/// The command file that starts the panel.
-pub fn script(p: &Plan, panel: &Path) -> String {
-    let mut line = format!(
-        "\"{}\" --db \"{}\" --data-dir \"{}\" --backups-dir \"{}\" --memory-mib {} --reserved-mib {} --cpu-cores {} --disk-gib {} --public {} --admin {} --agent-service",
-        panel.display(), p.db.display(), p.data_root.display(), p.backups_dir.display(),
-        p.memory_mib, p.reserved_mib, p.cpu_cores, p.disk_gib, p.public, p.admin,
-    );
+/// The panel's own options, as they follow `--` in `install-panel`.
+pub fn panel_args(p: &Plan) -> Vec<String> {
+    let path = |p: &Path| p.display().to_string();
+    let mut args: Vec<String> = [
+        ("--db", path(&p.db)),
+        ("--data-dir", path(&p.data_root)),
+        ("--backups-dir", path(&p.backups_dir)),
+        ("--memory-mib", p.memory_mib.to_string()),
+        ("--reserved-mib", p.reserved_mib.to_string()),
+        ("--cpu-cores", p.cpu_cores.to_string()),
+        ("--disk-gib", p.disk_gib.to_string()),
+        ("--public", p.public.clone()),
+        ("--admin", p.admin.clone()),
+    ]
+    .into_iter()
+    .flat_map(|(name, value)| [name.to_string(), value])
+    .collect();
+    args.push("--agent-service".into());
     if let Some(j) = &p.java {
-        line += &format!(" --java \"{}\"", j.display());
+        args.extend(["--java".into(), path(j)]);
     }
     if let Some(ports) = &p.ports {
-        line += &format!(" --ports {ports}");
+        args.extend(["--ports".into(), ports.clone()]);
     }
-    format!("@echo off\r\ntitle Exosphere Panel\r\n{line}\r\npause\r\n")
+    args
 }
 
 #[cfg(test)]
@@ -206,10 +217,9 @@ mod tests {
             cores: 8,
             free_gib: 500,
             java: None,
-            sid: "S-1-5-21-1-2-3-1001".into(),
             // Absolute on every system, as the questions require.
             system_drive: std::env::temp_dir(),
-            app_data: std::env::temp_dir().join("me"),
+            program_data: std::env::temp_dir().join("data"),
         }
     }
 
@@ -246,13 +256,13 @@ mod tests {
     }
 
     #[test]
-    fn the_start_file_passes_the_choices_on() {
+    fn the_panel_is_given_the_choices() {
         let mut p = suggest(&machine());
         p.java = Some(PathBuf::from("/j/java.exe"));
         p.ports = Some("25565-25570".into());
-        let s = script(&p, Path::new("/pf/exosphere-panel.exe"));
-        assert!(s.contains("--agent-service") && s.contains("--memory-mib 12288"));
-        assert!(s.contains("--java \"/j/java.exe\"") && s.contains("--ports 25565-25570"));
-        assert!(s.ends_with("pause\r\n"));
+        let args = panel_args(&p).join(" ");
+        assert!(args.contains("--agent-service") && args.contains("--memory-mib 12288"));
+        assert!(args.contains("--java /j/java.exe") && args.contains("--ports 25565-25570"));
+        assert!(p.db.starts_with(&p.state_dir));
     }
 }

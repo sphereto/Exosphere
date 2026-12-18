@@ -50,12 +50,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           cargo build -p exosphere-agent -p exosphere-web
-          ./target/debug/exosphere-setup.exe --unattended --no-launch
-          Start-Sleep -Seconds 5
-          ./target/debug/exosphere-agent.exe check
-          if (-not (Test-Path "$env:ProgramFiles\Exosphere\Start Exosphere.cmd")) { throw 'no start file' }
-          Get-Content "$env:ProgramFiles\Exosphere\Start Exosphere.cmd"
-          ./target/debug/exosphere-agent.exe uninstall
+          try {
+            ./target/debug/exosphere-setup.exe --unattended --no-launch
+            ./target/debug/exosphere-agent.exe check
+            $up = $false
+            for ($i = 0; $i -lt 40 -and -not $up; $i++) {
+              try { $c = [Net.Sockets.TcpClient]::new('127.0.0.1', 8745); $c.Close(); $up = $true } catch { Start-Sleep -Seconds 1 }
+            }
+            if (-not $up) { throw 'the panel service did not answer' }
+          } finally {
+            Get-Content "$env:ProgramData\Exosphere\panel.log" -ErrorAction SilentlyContinue
+            ./target/debug/exosphere-agent.exe uninstall
+          }
       - name: Panel runs as a service under its own account
         if: runner.os == 'Windows'
         shell: pwsh

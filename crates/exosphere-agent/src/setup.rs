@@ -6,9 +6,9 @@
 //! exosphere-setup              quick setup: a few questions, sensible defaults
 //! exosphere-setup --advanced   every choice
 //! ```
-//! `--unattended` takes the quick answers and, with `--no-launch`, does not
-//! start the panel (the administrator comes from EXO_SETUP_USER and
-//! EXO_SETUP_PASSWORD).
+//! `--unattended` takes the quick answers; the administrator then comes from
+//! EXO_SETUP_USER and EXO_SETUP_PASSWORD. `--no-launch` leaves out creating the
+//! administrator and opening the browser.
 
 #[cfg(windows)]
 mod setup_windows;

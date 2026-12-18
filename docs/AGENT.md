@@ -128,10 +128,11 @@ a server's account when the server is deleted.
 `exosphere-setup.exe` does the install above for you. Run it as administrator
 from the folder holding it, `exosphere-agent.exe` and `exosphere-panel.exe`.
 Quick setup asks only for an administrator name and password and picks the
-rest from this PC. `--advanced` asks about each choice. It starts the panel as
-you (not as administrator) and opens the browser; a "Start Exosphere" file is
-left on the desktop. The panel is not a Windows service yet, so it runs while
-that window is open. Servers keep running in the agent when it closes.
+rest from this PC. `--advanced` asks about each choice. It installs the agent
+and the panel as Windows services (see below), creates the administrator and
+opens the browser, where you set up two-factor. A shortcut to the
+administrator page is left on the desktop. If Exosphere is already installed,
+run `exosphere-agent.exe uninstall` first.
 
 ## The panel as a service
 
@@ -152,4 +153,4 @@ exosphere-agent install-panel --data-root C:\Exosphere\servers ^
 `--data-root` and each `--grant` folder are opened to it too. Everything after
 `--` is the panel's own options. What the panel prints goes to `panel.log` in the
 agent's folder, up to 10 MiB. `exosphere-agent uninstall` removes both services
-and the account. Not used by `exosphere-setup` yet.
+and the account. `exosphere-setup` uses it.
