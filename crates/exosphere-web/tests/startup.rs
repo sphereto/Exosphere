@@ -20,7 +20,7 @@ fn runner(dir: &Path) -> PathBuf {
     let p = dir.join("runner.sh");
     std::fs::write(
         &p,
-        "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > ran.txt\nwhile read l; do [ \"$l\" = stop ] && exit 0; done\n",
+        "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > ran.tmp\nmv ran.tmp ran.txt\nwhile read l; do [ \"$l\" = stop ] && exit 0; done\n",
     )
     .unwrap();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();

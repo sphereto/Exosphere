@@ -207,8 +207,9 @@ mod tests {
             free_gib: 500,
             java: None,
             sid: "S-1-5-21-1-2-3-1001".into(),
-            system_drive: PathBuf::from("/c"),
-            app_data: PathBuf::from("/c/me"),
+            // Absolute on every system, as the questions require.
+            system_drive: std::env::temp_dir(),
+            app_data: std::env::temp_dir().join("me"),
         }
     }
 
