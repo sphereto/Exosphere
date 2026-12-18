@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use exosphere_agent::{
     create_or_load_key, is_sid, launch, platform_accounts, service_agent, service_dir,
-    AccountSpawner, Accounts, AgentLink, AgentReply, LocalAgent, PipeServer, PIPE_NAME,
-    SERVICE_NAME,
+    AccountSpawner, Accounts, AgentLink, AgentReply, LocalAgent, PipeServer, Process, Running,
+    PANEL_SERVICE_NAME, PIPE_NAME, SERVICE_NAME,
 };
 use exosphere_core::agent::{AgentCommand, AgentPolicy, PortPolicy, ProgramRef, ServerId};
 use exosphere_core::limits::ServerLimits;
 use windows_service::service::{
-    ServiceAccess, ServiceControl, ServiceControlAccept, ServiceErrorControl, ServiceExitCode,
-    ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
+    ServiceAccess, ServiceControl, ServiceControlAccept, ServiceDependency, ServiceErrorControl,
+    ServiceExitCode, ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
 };
 use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
@@ -30,11 +30,16 @@ struct Options {
     ports: Option<String>,
     /// `name=path` pairs, such as `java=C:\...\java.exe`.
     runtimes: Vec<String>,
+    /// Only for `install-panel`.
+    state_dir: Option<PathBuf>,
+    grants: Vec<PathBuf>,
+    panel_exe: Option<PathBuf>,
 }
 
-fn options(args: &[String]) -> Result<Options> {
+fn options(args: &[String], sid_required: bool) -> Result<Options> {
     let (mut data_root, mut panel_sid, mut ports) = (None, None, None);
     let mut runtimes = Vec::new();
+    let (mut state_dir, mut grants, mut panel_exe) = (None, Vec::new(), None);
     for pair in args.chunks(2) {
         let [name, value] = pair else {
             return Err(format!("{} needs a value", pair[0]).into());
@@ -43,6 +48,9 @@ fn options(args: &[String]) -> Result<Options> {
             "--data-root" => data_root = Some(std::path::absolute(value)?),
             "--panel-sid" => panel_sid = Some(value.clone()),
             "--ports" => ports = Some(value.clone()),
+            "--state-dir" => state_dir = Some(std::path::absolute(value)?),
+            "--grant" => grants.push(std::path::absolute(value)?),
+            "--panel-exe" => panel_exe = Some(std::path::absolute(value)?),
             "--runtime" => {
                 runtime(value)?;
                 runtimes.push(value.clone());
@@ -50,8 +58,12 @@ fn options(args: &[String]) -> Result<Options> {
             other => return Err(format!("unknown option {other}").into()),
         }
     }
-    let panel_sid = panel_sid.ok_or("--panel-sid is required")?;
-    if !is_sid(&panel_sid) {
+    let panel_sid = match panel_sid {
+        Some(s) => s,
+        None if !sid_required => String::new(),
+        None => return Err("--panel-sid is required".into()),
+    };
+    if sid_required && !is_sid(&panel_sid) {
         return Err("--panel-sid is not a SID (see `whoami /user`)".into());
     }
     Ok(Options {
@@ -59,6 +71,9 @@ fn options(args: &[String]) -> Result<Options> {
         panel_sid,
         ports,
         runtimes,
+        state_dir,
+        grants,
+        panel_exe,
     })
 }
 
@@ -75,10 +90,12 @@ pub fn run() -> Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("install") => install(&args[1..]),
+        Some("install-panel") => install_panel(&args[1..]),
         Some("uninstall") => uninstall(),
         Some("check") => check(),
         Some("selftest") => selftest(Path::new(args.get(1).ok_or("give a log file")?)),
         Some("service") => Ok(service_dispatcher::start(SERVICE_NAME, entry)?),
+        Some("panel-service") => Ok(service_dispatcher::start(PANEL_SERVICE_NAME, entry)?),
         _ => Err("use: install, check or uninstall".into()),
     }
 }
@@ -101,7 +118,13 @@ fn icacls(path: &Path, args: &[&str]) -> Result {
 /// Copies the program where only administrators can replace it (it runs as
 /// SYSTEM), makes a fresh locked folder for the key, and starts the service.
 fn install(args: &[String]) -> Result {
-    let o = options(args)?;
+    let o = options(args, true)?;
+    install_agent(&o)?;
+    Ok(())
+}
+
+/// Returns the installed program.
+fn install_agent(o: &Options) -> Result<PathBuf> {
     let program = PathBuf::from(std::env::var("ProgramFiles")?).join("Exosphere");
     std::fs::create_dir_all(&program)?;
     let exe = program.join("exosphere-agent.exe");
@@ -129,31 +152,42 @@ fn install(args: &[String]) -> Result {
     let mut launch: Vec<OsString> = vec![
         "service".into(),
         "--data-root".into(),
-        o.data_root.into(),
+        o.data_root.clone().into(),
         "--panel-sid".into(),
-        o.panel_sid.into(),
+        o.panel_sid.clone().into(),
     ];
-    if let Some(ports) = o.ports {
-        PortPolicy::parse(&ports).map_err(|e| format!("--ports: {e}"))?;
+    if let Some(ports) = &o.ports {
+        PortPolicy::parse(ports).map_err(|e| format!("--ports: {e}"))?;
         launch.extend(["--ports".into(), ports.into()]);
     }
-    for pair in o.runtimes {
+    for pair in &o.runtimes {
         launch.extend(["--runtime".into(), pair.into()]);
     }
+    create_service(SERVICE_NAME, "Exosphere agent", exe.clone(), launch, vec![])?;
+    Ok(exe)
+}
+
+fn create_service(
+    name: &str,
+    display: &str,
+    exe: PathBuf,
+    launch: Vec<OsString>,
+    after: Vec<ServiceDependency>,
+) -> Result {
     let manager = ServiceManager::local_computer(
         None::<&str>,
         ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE,
     )?;
     let service = manager.create_service(
         &ServiceInfo {
-            name: SERVICE_NAME.into(),
-            display_name: "Exosphere agent".into(),
+            name: name.into(),
+            display_name: display.into(),
             service_type: ServiceType::OWN_PROCESS,
             start_type: ServiceStartType::AutoStart,
             error_control: ServiceErrorControl::Normal,
             executable_path: exe,
             launch_arguments: launch,
-            dependencies: vec![],
+            dependencies: after,
             account_name: None,
             account_password: None,
         },
@@ -163,14 +197,160 @@ fn install(args: &[String]) -> Result {
     Ok(())
 }
 
+/// Removes both services, and the panel's account if there is one.
 fn uninstall() -> Result {
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
-    let service =
-        manager.open_service(SERVICE_NAME, ServiceAccess::STOP | ServiceAccess::DELETE)?;
-    // Already stopped is fine.
-    let _ = service.stop();
-    service.delete()?;
+    for name in [PANEL_SERVICE_NAME, SERVICE_NAME] {
+        match manager.open_service(name, ServiceAccess::STOP | ServiceAccess::DELETE) {
+            Ok(service) => {
+                // Already stopped is fine.
+                let _ = service.stop();
+                service.delete()?;
+            }
+            Err(e) if name == SERVICE_NAME => return Err(e.into()),
+            Err(_) => {} // the panel was never a service here
+        }
+    }
+    if let Some(accounts) = platform_accounts(None) {
+        let _ = accounts.remove(PANEL_ACCOUNT);
+    }
     Ok(())
+}
+
+const PANEL_ACCOUNT: &str = "exo-panel";
+
+/// The agent service, and the panel as a service that runs as its own limited
+/// account. `exosphere-agent install-panel <agent options> --state-dir DIR
+/// [--panel-exe FILE] [--grant DIR]... -- <the panel's own options>`
+fn install_panel(args: &[String]) -> Result {
+    let split = args
+        .iter()
+        .position(|a| a == "--")
+        .ok_or("end these options with --, then the panel's own")?;
+    let (mine, panel_args) = (&args[..split], &args[split + 1..]);
+    let mut o = options(mine, false)?;
+    let state = o.state_dir.clone().ok_or("--state-dir is required")?;
+    let accounts = platform_accounts(None).ok_or("no accounts here")?;
+    std::fs::create_dir_all(&state)?;
+    // Makes the account and locks the folder holding the panel's data to it.
+    accounts.create(PANEL_ACCOUNT, &state)?;
+    o.panel_sid = accounts.sid(PANEL_ACCOUNT)?;
+    let modify = format!("*{}:(OI)(CI)M", o.panel_sid);
+    for path in std::iter::once(&o.data_root).chain(&o.grants) {
+        std::fs::create_dir_all(path)?;
+        icacls(path, &["/grant", &modify])?;
+    }
+    let program = PathBuf::from(std::env::var("ProgramFiles")?).join("Exosphere");
+    std::fs::create_dir_all(&program)?;
+    let source = match &o.panel_exe {
+        Some(p) => p.clone(),
+        None => std::env::current_exe()?.with_file_name("exosphere-panel.exe"),
+    };
+    let panel = program.join("exosphere-panel.exe");
+    std::fs::copy(&source, &panel)
+        .map_err(|e| format!("cannot copy {} ({e})", source.display()))?;
+    let agent = install_agent(&o)?;
+    let mut launch: Vec<OsString> = vec![
+        "panel-service".into(),
+        "--panel".into(),
+        panel.into(),
+        "--dir".into(),
+        state.into(),
+        "--".into(),
+    ];
+    launch.extend(panel_args.iter().map(OsString::from));
+    let after = vec![ServiceDependency::Service(SERVICE_NAME.into())];
+    create_service(PANEL_SERVICE_NAME, "Exosphere panel", agent, launch, after)
+}
+
+/// Keeps the panel running as its own account until told to stop, and keeps
+/// what it prints in `panel.log`.
+fn host_panel(args: &[String], stopped: mpsc::Receiver<()>) -> Result {
+    let split = args
+        .iter()
+        .position(|a| a == "--")
+        .ok_or("no panel options")?;
+    let (mut exe, mut dir) = (None, None);
+    for pair in args[..split].chunks(2) {
+        match pair {
+            [n, v] if n == "--panel" => exe = Some(PathBuf::from(v)),
+            [n, v] if n == "--dir" => dir = Some(PathBuf::from(v)),
+            _ => return Err("bad panel service options".into()),
+        }
+    }
+    let (exe, dir) = (
+        exe.ok_or("--panel is required")?,
+        dir.ok_or("--dir is required")?,
+    );
+    let panel_args: Vec<&str> = args[split + 1..].iter().map(String::as_str).collect();
+    let accounts = platform_accounts(None).ok_or("no accounts here")?;
+    let limits = ServerLimits {
+        memory_mib: 2048,
+        cpu_cores: std::thread::available_parallelism().map_or(2, |n| n.get() as u32),
+        disk_gib: 1,
+    };
+    let log = Arc::new(Mutex::new(
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(service_dir().join("panel.log"))?,
+    ));
+    let note = |text: &str| {
+        let _ = writeln!(
+            log.lock().unwrap_or_else(|e| e.into_inner()),
+            "[service] {text}"
+        );
+    };
+    loop {
+        match accounts.new_password(PANEL_ACCOUNT).and_then(|password| {
+            launch(
+                PANEL_ACCOUNT,
+                &password,
+                &exe,
+                &panel_args,
+                &dir,
+                &limits,
+                &[],
+            )
+            .map_err(|e| e.to_string())
+        }) {
+            Ok(Running {
+                input,
+                mut output,
+                process,
+            }) => {
+                let sink = log.clone();
+                std::thread::spawn(move || {
+                    let mut buf = [0; 4096];
+                    while let Ok(n @ 1..) = output.read(&mut buf) {
+                        let mut file = sink.lock().unwrap_or_else(|e| e.into_inner());
+                        // A runaway panel must not fill the disk.
+                        if file.metadata().map_or(true, |m| m.len() < 10 << 20) {
+                            let _ = file.write_all(&buf[..n]);
+                        }
+                    }
+                });
+                loop {
+                    if stopped.try_recv().is_ok() {
+                        process.stop();
+                        return Ok(());
+                    }
+                    if let Some(code) = process.exit_code() {
+                        note(&format!(
+                            "the panel exited with code {code}; starting it again"
+                        ));
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                drop(input);
+            }
+            Err(e) => note(&format!("cannot start the panel: {e}")),
+        }
+        if stopped.recv_timeout(Duration::from_secs(5)).is_ok() {
+            return Ok(());
+        }
+    }
 }
 
 /// Sends one harmless command through the pipe. Leaves an `agent-check`
@@ -339,7 +519,13 @@ fn service_main(_: Vec<OsString>) {
 
 fn serve() -> Result {
     let (stop, stopped) = mpsc::channel();
-    let handle = service_control_handler::register(SERVICE_NAME, move |control| match control {
+    let panel_mode = std::env::args().nth(1).as_deref() == Some("panel-service");
+    let name = if panel_mode {
+        PANEL_SERVICE_NAME
+    } else {
+        SERVICE_NAME
+    };
+    let handle = service_control_handler::register(name, move |control| match control {
         ServiceControl::Stop => {
             let _ = stop.send(());
             ServiceControlHandlerResult::NoError
@@ -360,7 +546,7 @@ fn serve() -> Result {
     };
     let ready = || -> Result<_> {
         let args: Vec<String> = std::env::args().skip(2).collect();
-        let o = options(&args)?;
+        let o = options(&args, true)?;
         let key = create_or_load_key(&service_dir().join("agent.key"), Some(&o.panel_sid))?;
         let ports = match o.ports {
             Some(p) => PortPolicy::parse(&p).map_err(|e| e.to_string())?,
@@ -380,6 +566,13 @@ fn serve() -> Result {
             .with_spawner(Arc::new(spawner));
         Ok((PipeServer::bind(PIPE_NAME, &o.panel_sid)?, key, agent))
     };
+    if panel_mode {
+        report(ServiceState::Running, 0)?;
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        let result = host_panel(&args, stopped);
+        report(ServiceState::Stopped, u32::from(result.is_err()))?;
+        return result;
+    }
     match ready() {
         Ok((mut pipe, key, agent)) => {
             std::thread::spawn(move || loop {

@@ -9,6 +9,8 @@ pub trait Accounts: Send + Sync {
     /// Makes the account if it is missing and restricts `folder` to it.
     /// Safe to repeat.
     fn create(&self, name: &str, folder: &Path) -> Result<(), String>;
+    /// The Windows security identifier of the account.
+    fn sid(&self, name: &str) -> Result<String, String>;
     /// Sets a new random password and returns it.
     fn new_password(&self, name: &str) -> Result<String, String>;
     /// Removes the account. Removing a missing one is not an error.
@@ -29,6 +31,10 @@ impl MemoryAccounts {
 impl Accounts for MemoryAccounts {
     fn create(&self, name: &str, _: &Path) -> Result<(), String> {
         self.note(format!("create {name}"))
+    }
+    fn sid(&self, name: &str) -> Result<String, String> {
+        self.note(format!("sid {name}"))?;
+        Ok("S-1-5-21-1-2-3-1000".to_string())
     }
     fn new_password(&self, name: &str) -> Result<String, String> {
         self.note(format!("password {name}"))?;
@@ -58,6 +64,11 @@ if ($env:EXO_OP -eq 'remove') {
     if ($u) { Remove-LocalUser -Name $env:EXO_NAME }
     exit 0
 }
+if ($env:EXO_OP -eq 'sid') {
+    if (-not $u) { throw 'the account does not exist' }
+    Write-Output $u.SID.Value
+    exit 0
+}
 if ($env:EXO_OP -eq 'password') {
     if (-not $u) { throw 'the account does not exist' }
     $u | Set-LocalUser -Password (ConvertTo-SecureString $env:EXO_PASSWORD -AsPlainText -Force)
@@ -77,6 +88,10 @@ if ($LASTEXITCODE -ne 0) { throw 'icacls could not restrict the folder' }
 #[cfg(windows)]
 impl PowerShellAccounts {
     fn run(&self, op: &str, name: &str, more: &[(&str, &str)]) -> Result<(), String> {
+        self.run_text(op, name, more).map(drop)
+    }
+
+    fn run_text(&self, op: &str, name: &str, more: &[(&str, &str)]) -> Result<String, String> {
         let root = std::env::var("SystemRoot").map_err(|_| "SystemRoot is not set")?;
         let exe = format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe");
         let out = std::process::Command::new(exe)
@@ -89,7 +104,7 @@ impl PowerShellAccounts {
             .output()
             .map_err(|e| format!("cannot start PowerShell: {e}"))?;
         if out.status.success() {
-            return Ok(());
+            return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
         }
         let why = String::from_utf8_lossy(&out.stderr);
         Err(why.chars().take(400).collect())
@@ -114,6 +129,10 @@ impl Accounts for PowerShellAccounts {
                 ("EXO_PANEL", panel),
             ],
         )
+    }
+
+    fn sid(&self, name: &str) -> Result<String, String> {
+        self.run_text("sid", name, &[])
     }
 
     fn new_password(&self, name: &str) -> Result<String, String> {

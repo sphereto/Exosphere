@@ -9,7 +9,8 @@ What is left, in the order it is planned. Nothing here is a promise of a date.
 3. **HTTPS** and safe access from the internet.
 4. **Easy install with a setup wizard** (below). First part written: a
    console wizard, `exosphere-setup`. Not yet: the panel as a Windows service,
-   a browser wizard, HTTPS.
+   a browser wizard, HTTPS. The panel service itself is written
+   (`install-panel`); the wizard does not use it yet.
 5. **Web pages** for the features that have none yet.
 
 ## Easy install with a setup wizard

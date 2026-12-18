@@ -132,3 +132,24 @@ rest from this PC. `--advanced` asks about each choice. It starts the panel as
 you (not as administrator) and opens the browser; a "Start Exosphere" file is
 left on the desktop. The panel is not a Windows service yet, so it runs while
 that window is open. Servers keep running in the agent when it closes.
+
+## The panel as a service
+
+`exosphere-agent install-panel` installs the agent service and also makes the
+panel a service, `ExospherePanel`. It starts with the PC, runs as a new
+low-privilege account `exo-panel`, and is started again if it stops. It needs
+no open window and no administrator rights to run.
+
+```
+exosphere-agent install-panel --data-root C:\Exosphere\servers ^
+  --state-dir C:\ProgramData\Exosphere-panel [--grant C:\Exosphere\backups] ^
+  -- --db C:\ProgramData\Exosphere-panel\panel.db --data-dir C:\Exosphere\servers ^
+     --backups-dir C:\Exosphere\backups --memory-mib 8192 --cpu-cores 4 --disk-gib 100 ^
+     --agent-service
+```
+
+`--state-dir` holds the panel's database and key, and is locked to `exo-panel`.
+`--data-root` and each `--grant` folder are opened to it too. Everything after
+`--` is the panel's own options. What the panel prints goes to `panel.log` in the
+agent's folder, up to 10 MiB. `exosphere-agent uninstall` removes both services
+and the account. Not used by `exosphere-setup` yet.

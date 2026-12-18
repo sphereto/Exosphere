@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sysinfo` 0.40. Building from source now needs Rust 1.95 or newer. Host totals show null if the system cannot be asked.
 
 ### Added
+- `exosphere-agent install-panel`: the panel as a Windows service under its own account.
 - `exosphere-setup`: console installer with quick and `--advanced` setup (agent service, start file, first administrator).
 - With `--agent-service`, Start, Stop and the console go through the agent, so each server runs as its own account.
 - Agent: starts servers under their own accounts; `--runtime name=path` at install.

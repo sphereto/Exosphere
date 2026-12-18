@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::AgentLink;
 
 pub const SERVICE_NAME: &str = "ExosphereAgent";
+pub const PANEL_SERVICE_NAME: &str = "ExospherePanel";
 pub const PIPE_NAME: &str = r"\\.\pipe\exosphere-agent";
 
 /// The folder only the service and administrators can change.
