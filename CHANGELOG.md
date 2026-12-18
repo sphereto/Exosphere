@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The build workflow asked cargo for a package called `exosphere-panel`, which does not exist. The package is `exosphere-web`; `exosphere-panel` is the program inside it.
 
 ### Changed
+- `argon2` 0.6. Passwords already stored still work; a test keeps a hash made before the upgrade.
 - `sysinfo` 0.40. Building from source now needs Rust 1.95 or newer. Host totals show null if the system cannot be asked.
 
 ### Added

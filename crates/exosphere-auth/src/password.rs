@@ -3,7 +3,8 @@
 
 use std::sync::OnceLock;
 
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::password_hash::phc::PasswordHash;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use argon2::{Algorithm, Argon2, Params, Version};
 
 pub const MIN_CHARS: usize = 12;
@@ -70,11 +71,10 @@ fn argon() -> Argon2<'static> {
 /// Hashes a password into a self-describing string (`$argon2id$...`) holding
 /// the algorithm, cost settings, salt and hash. Store that string as-is.
 pub fn hash_password(password: &str) -> String {
-    let salt = SaltString::encode_b64(&crate::random::<16>()).expect("16 bytes is a valid salt");
-    argon()
-        .hash_password(password.as_bytes(), &salt)
-        .expect("hashing with fixed valid parameters cannot fail")
-        .to_string()
+    let hash: PasswordHash = argon()
+        .hash_password_with_salt(password.as_bytes(), &crate::random::<16>())
+        .expect("hashing with fixed valid parameters and a 16-byte salt cannot fail");
+    hash.to_string()
 }
 
 /// True only if `password` matches `stored`. A malformed stored hash is a
@@ -112,6 +112,15 @@ mod tests {
         assert!(verify_password(&a, "correct horse battery"));
         assert!(!verify_password(&a, "correct horse batterY"));
         assert!(!verify_password(&a, ""));
+    }
+
+    /// Made by the code before the argon2 0.6 upgrade: what is already stored
+    /// must keep working.
+    #[test]
+    fn a_hash_made_before_the_upgrade_still_verifies() {
+        let old = "$argon2id$v=19$m=19456,t=2,p=1$Zokp4hTkA48xvDdKRAtC0g$UdjIUXNZDqmnw4f/3NBeHNDV20k5TsmZjiyf3bUqkLo";
+        assert!(verify_password(old, "correct horse battery"));
+        assert!(!verify_password(old, "correct horse batterY"));
     }
 
     #[test]
