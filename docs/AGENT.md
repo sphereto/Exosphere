@@ -105,8 +105,8 @@ Then, as the panel's account, `exosphere-agent check`, and start the panel with
 `--agent-service`. The panel then needs no admin rights to open firewall ports.
 Remove with `exosphere-agent uninstall`.
 
-This does **not** isolate servers yet: they still run as the panel's account,
-so a server can read the agent key and send the agent the same commands.
+Without `--agent-service` servers still run as the panel's account and are not
+isolated from each other.
 
 To let the service run Java servers, add the full path of `java.exe` at install,
 in a folder every account can read (Program Files is one):
@@ -116,4 +116,19 @@ in a folder every account can read (Program Files is one):
 ```
 
 Starting a server through the agent makes its account if needed and locks its
-folder. The panel does not ask for this yet.
+folder. With `--agent-service` the panel now does this for Start, Stop and the console.
+The `--runtime` name must match the program the panel would run (`java` for
+Java servers). An agent installed before this needs uninstalling and installing
+again. After a panel restart, pressing Start on a server the agent still runs
+reconnects to it. Not yet: CPU and memory graphs for these servers, and removing
+a server's account when the server is deleted.
+
+## Easy install
+
+`exosphere-setup.exe` does the install above for you. Run it as administrator
+from the folder holding it, `exosphere-agent.exe` and `exosphere-panel.exe`.
+Quick setup asks only for an administrator name and password and picks the
+rest from this PC. `--advanced` asks about each choice. It starts the panel as
+you (not as administrator) and opens the browser; a "Start Exosphere" file is
+left on the desktop. The panel is not a Windows service yet, so it runs while
+that window is open. Servers keep running in the agent when it closes.

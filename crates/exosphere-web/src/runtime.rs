@@ -12,9 +12,11 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use crate::remote::AgentServer;
+use exosphere_agent::AgentLink;
 use exosphere_core::launch::{self, LaunchSpec, StopMethod};
 use exosphere_store::{LaunchConfig, Server, ServerKind};
 use exosphere_supervisor::{ManagedProcess, ProcState, SupervisorConfig};
@@ -208,6 +210,8 @@ pub(crate) fn begin_job(
 #[derive(Default)]
 pub(crate) struct Registry {
     inner: Mutex<Inner>,
+    /// Set when the agent service runs the servers.
+    pub service: OnceLock<Arc<dyn AgentLink>>,
 }
 
 #[derive(Default)]
@@ -225,7 +229,8 @@ impl Registry {
     pub fn running(&self) -> Vec<(String, u32)> {
         let inner = self.lock();
         let pid = |p: &Arc<ManagedProcess>| match p.state() {
-            ProcState::Running { pid } => Some(pid),
+            // 0: run by the agent, so there is no process here to sample.
+            ProcState::Running { pid } if pid != 0 => Some(pid),
             _ => None,
         };
         inner
@@ -256,8 +261,15 @@ impl Registry {
             return Err(RunError::AlreadyRunning);
         }
         let spec = launch_spec(cfg, s, launch)?;
-        let p = ManagedProcess::spawn(&spec, &s.limits, &SupervisorConfig::default())
-            .map_err(RunError::Spawn)?;
+        let settings = SupervisorConfig::default();
+        let p = match self.service.get() {
+            Some(agent) => {
+                let server = AgentServer::new(agent.clone(), &s.id, &spec, &s.limits)
+                    .map_err(|e| RunError::Spawn(std::io::Error::other(e)))?;
+                ManagedProcess::remote(server, spec.stop.clone(), spec.stop_timeout, &settings)
+            }
+            None => ManagedProcess::spawn(&spec, &s.limits, &settings).map_err(RunError::Spawn)?,
+        };
         let p = Arc::new(p);
         inner.map.insert(s.id.clone(), p.clone());
         Ok(p)

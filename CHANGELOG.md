@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The build workflow asked cargo for a package called `exosphere-panel`, which does not exist. The package is `exosphere-web`; `exosphere-panel` is the program inside it.
 
 ### Added
+- `exosphere-setup`: console installer with quick and `--advanced` setup (agent service, start file, first administrator).
+- With `--agent-service`, Start, Stop and the console go through the agent, so each server runs as its own account.
 - Agent: starts servers under their own accounts; `--runtime name=path` at install.
 - Agent: runs servers and carries their console (no Windows launcher connected yet).
 - Agent: memory and CPU limits and whole-tree stop for programs it starts; the panel keeps access to locked folders.

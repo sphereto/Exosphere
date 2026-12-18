@@ -11,4 +11,4 @@ mod process;
 pub use platform::Isolation;
 
 pub use console::{Console, ConsoleLine, Stream};
-pub use process::{ManagedProcess, ProcState, SendError, StopOutcome, SupervisorConfig};
+pub use process::{ManagedProcess, ProcState, Remote, SendError, StopOutcome, SupervisorConfig};

@@ -20,6 +20,7 @@ mod pipe;
 mod processes;
 mod service;
 mod wire;
+pub mod wizard;
 
 pub use accounts::{platform_accounts, Accounts, MemoryAccounts};
 #[cfg(windows)]
