@@ -15,7 +15,14 @@ fn main() -> std::process::ExitCode {
     match windows::run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("exosphere-agent: {e}");
+            // Some errors only say "IO error in winapi call": show what is behind it too.
+            let mut text = e.to_string();
+            let mut cause = e.source();
+            while let Some(c) = cause {
+                text += &format!(": {c}");
+                cause = c.source();
+            }
+            eprintln!("exosphere-agent: {text}");
             std::process::ExitCode::FAILURE
         }
     }

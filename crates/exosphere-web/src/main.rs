@@ -214,10 +214,10 @@ async fn run() -> Result<(), String> {
     if args.cfg.budget.is_none() {
         eprintln!("note: servers cannot be created until --memory-mib, --cpu-cores and --disk-gib are given");
     }
-    if args.cfg.runtime.is_some() && !args.agent_service {
-        eprintln!("warning: servers run under THIS account, not their own, until the elevated agent can start them. Give console, files and startup permissions only to people you would let run a program on this PC. Servers also stop when the panel stops.");
-    } else {
+    if args.cfg.runtime.is_none() {
         eprintln!("note: servers cannot be started until --data-dir is given");
+    } else if !args.agent_service {
+        eprintln!("warning: servers run under THIS account, not their own, unless the agent service runs them (--agent-service). Give console, files and startup permissions only to people you would let run a program on this PC. Servers also stop when the panel stops.");
     }
     if admins == 0 {
         eprintln!("no administrator yet: POST /api/setup on the admin door to create one");

@@ -152,5 +152,6 @@ exosphere-agent install-panel --data-root C:\Exosphere\servers ^
 `--state-dir` holds the panel's database and key, and is locked to `exo-panel`.
 `--data-root` and each `--grant` folder are opened to it too. Everything after
 `--` is the panel's own options. What the panel prints goes to `panel.log` in the
-agent's folder, up to 10 MiB. `exosphere-agent uninstall` removes both services
+agent's folder, up to 10 MiB, fresh each time the service starts.
+`exosphere-agent uninstall` removes both services
 and the account. `exosphere-setup` uses it.

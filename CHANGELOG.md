@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - The build workflow asked cargo for a package called `exosphere-panel`, which does not exist. The package is `exosphere-web`; `exosphere-panel` is the program inside it.
 
+### Fixed
+- `exosphere-agent uninstall` waits for the services to stop and be gone, so an install can follow at once; program copies retry while the old one is still closing; Windows errors show their cause.
+- With `--agent-service` the panel no longer says servers cannot be started when `--data-dir` is given.
+
 ### Changed
 - The "servers run under THIS account" warning is no longer shown with `--agent-service`.
 - `argon2` 0.6. Passwords already stored still work; a test keeps a hash made before the upgrade.

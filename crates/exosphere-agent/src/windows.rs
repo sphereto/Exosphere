@@ -128,7 +128,7 @@ fn install_agent(o: &Options) -> Result<PathBuf> {
     let program = PathBuf::from(std::env::var("ProgramFiles")?).join("Exosphere");
     std::fs::create_dir_all(&program)?;
     let exe = program.join("exosphere-agent.exe");
-    std::fs::copy(std::env::current_exe()?, &exe)?;
+    copy_program(&std::env::current_exe()?, &exe)?;
 
     // Anyone may make folders in ProgramData, so never trust one found there.
     let dir = service_dir();
@@ -197,24 +197,63 @@ fn create_service(
     Ok(())
 }
 
-/// Removes both services, and the panel's account if there is one.
+/// A service that was deleted but is still shutting down.
+fn marked_for_delete(e: &windows_service::Error) -> bool {
+    matches!(e, windows_service::Error::Winapi(io) if io.raw_os_error() == Some(1072))
+}
+
+/// Removes both services, and the panel's account if there is one. Returns when
+/// they are really gone, so a new install can follow at once.
 fn uninstall() -> Result {
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
+    let wanted = ServiceAccess::STOP | ServiceAccess::DELETE | ServiceAccess::QUERY_STATUS;
     for name in [PANEL_SERVICE_NAME, SERVICE_NAME] {
-        match manager.open_service(name, ServiceAccess::STOP | ServiceAccess::DELETE) {
+        match manager.open_service(name, wanted) {
             Ok(service) => {
-                // Already stopped is fine.
+                // Already stopped is fine. The panel must be down before the agent.
                 let _ = service.stop();
-                service.delete()?;
+                for _ in 0..60 {
+                    let state = service.query_status().map(|s| s.current_state);
+                    if matches!(state, Ok(ServiceState::Stopped) | Err(_)) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                match service.delete() {
+                    Err(e) if !marked_for_delete(&e) => return Err(e.into()),
+                    _ => {}
+                }
             }
             Err(e) if name == SERVICE_NAME => return Err(e.into()),
-            Err(_) => {} // the panel was never a service here
+            Err(_) => continue, // the panel was never a service here
+        }
+        for _ in 0..60 {
+            if manager
+                .open_service(name, ServiceAccess::QUERY_STATUS)
+                .is_err()
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
         }
     }
     if let Some(accounts) = platform_accounts(None) {
         let _ = accounts.remove(PANEL_ACCOUNT);
     }
     Ok(())
+}
+
+/// A program that has only just stopped may stay locked for a moment.
+fn copy_program(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 0..100 {
+        match std::fs::copy(from, to) {
+            Err(e) if e.raw_os_error() == Some(32) => {
+                std::thread::sleep(Duration::from_millis(100))
+            }
+            other => return other.map(drop),
+        }
+    }
+    std::fs::copy(from, to).map(drop)
 }
 
 const PANEL_ACCOUNT: &str = "exo-panel";
@@ -247,8 +286,7 @@ fn install_panel(args: &[String]) -> Result {
         None => std::env::current_exe()?.with_file_name("exosphere-panel.exe"),
     };
     let panel = program.join("exosphere-panel.exe");
-    std::fs::copy(&source, &panel)
-        .map_err(|e| format!("cannot copy {} ({e})", source.display()))?;
+    copy_program(&source, &panel).map_err(|e| format!("cannot copy {} ({e})", source.display()))?;
     let agent = install_agent(&o)?;
     let mut launch: Vec<OsString> = vec![
         "panel-service".into(),
@@ -292,7 +330,8 @@ fn host_panel(args: &[String], stopped: mpsc::Receiver<()>) -> Result {
     let log = Arc::new(Mutex::new(
         std::fs::OpenOptions::new()
             .create(true)
-            .append(true)
+            .write(true)
+            .truncate(true) // a fresh log each time the service starts
             .open(service_dir().join("panel.log"))?,
     ));
     let note = |text: &str| {
