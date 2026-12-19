@@ -37,6 +37,7 @@ use exosphere_store::{load_or_create_key, Auth, AuthConfig, Store};
 use exosphere_web::{admin_router, public_router, shared, RuntimeConfig, WebConfig};
 
 struct Args {
+    tls: Option<(PathBuf, PathBuf)>,
     agent_service: bool,
     db: PathBuf,
     key: PathBuf,
@@ -47,6 +48,7 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut agent_service = false;
+    let (mut tls_cert, mut tls_key) = (None, None);
     let mut db = None;
     let mut key = None;
     let mut public: SocketAddr = "127.0.0.1:8080".parse().unwrap();
@@ -65,6 +67,8 @@ fn parse_args() -> Result<Args, String> {
             "--admin" => admin = value()?.parse().map_err(|_| "bad --admin address")?,
             "--host" => cfg.public_hosts.push(value()?),
             "--agent-service" => agent_service = true,
+            "--tls-cert" => tls_cert = Some(PathBuf::from(value()?)),
+            "--tls-key" => tls_key = Some(PathBuf::from(value()?)),
             "--secure-cookies" => cfg.secure_cookies = true,
             "--trust-forwarded-for" => cfg.trust_forwarded_for = true,
             "--memory-mib" => mem = Some(value()?.parse::<u64>().map_err(|_| "bad --memory-mib")?),
@@ -126,7 +130,16 @@ fn parse_args() -> Result<Args, String> {
     if agent_service && cfg.runtime.is_none() {
         return Err("--agent-service needs --data-dir".into());
     }
+    let tls = match (tls_cert, tls_key) {
+        (Some(c), Some(k)) => {
+            cfg.secure_cookies = true; // HTTPS is on, so cookies stay on HTTPS
+            Some((c, k))
+        }
+        (None, None) => None,
+        _ => return Err("--tls-cert and --tls-key go together".into()),
+    };
     Ok(Args {
+        tls,
         agent_service,
         db,
         key,
@@ -181,7 +194,19 @@ async fn run() -> Result<(), String> {
     let admin = tokio::net::TcpListener::bind(args.admin)
         .await
         .map_err(|e| format!("cannot listen on {}: {e}", args.admin))?;
-    eprintln!("public door: http://{}   (users)", args.public);
+    let certificate = match &args.tls {
+        Some((cert, key)) => Some(exosphere_web::tls::Certificate::new(
+            cert.clone(),
+            key.clone(),
+        )?),
+        None => None,
+    };
+    let scheme = if certificate.is_some() {
+        "https"
+    } else {
+        "http"
+    };
+    eprintln!("public door: {scheme}://{}   (users)", args.public);
     eprintln!("admin door:  http://{}   (this PC only)", args.admin);
     if !args.public.ip().is_loopback() && !args.cfg.secure_cookies {
         eprintln!("warning: the public door is open to the network without HTTPS. Put it behind a TLS proxy and use --secure-cookies.");
@@ -189,7 +214,7 @@ async fn run() -> Result<(), String> {
     if args.cfg.budget.is_none() {
         eprintln!("note: servers cannot be created until --memory-mib, --cpu-cores and --disk-gib are given");
     }
-    if args.cfg.runtime.is_some() {
+    if args.cfg.runtime.is_some() && !args.agent_service {
         eprintln!("warning: servers run under THIS account, not their own, until the elevated agent can start them. Give console, files and startup permissions only to people you would let run a program on this PC. Servers also stop when the panel stops.");
     } else {
         eprintln!("note: servers cannot be started until --data-dir is given");
@@ -202,8 +227,23 @@ async fn run() -> Result<(), String> {
         tokio::spawn(exosphere_web::run_schedules(shared.clone()));
         tokio::spawn(exosphere_web::run_metrics(shared.clone()));
     }
-    let public_app =
-        public_router(shared.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let public_app = public_router(shared.clone());
+    if let Some(c) = &certificate {
+        tokio::spawn(c.clone().watch(std::time::Duration::from_secs(300)));
+    }
+    let serve_public = async {
+        match certificate {
+            Some(c) => exosphere_web::tls::serve(public, public_app, c).await,
+            None => {
+                axum::serve(
+                    public,
+                    public_app.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .await
+            }
+        }
+        .map_err(|e| e.to_string())
+    };
     let admin_app =
         admin_router(shared, args.admin).into_make_service_with_connect_info::<SocketAddr>();
     let stop = async {
@@ -211,7 +251,7 @@ async fn run() -> Result<(), String> {
         eprintln!("shutting down");
     };
     tokio::select! {
-        r = axum::serve(public, public_app) => r.map_err(|e| e.to_string()),
+        r = serve_public => r,
         r = axum::serve(admin, admin_app) => r.map_err(|e| e.to_string()),
         _ = stop => Ok(()),
     }

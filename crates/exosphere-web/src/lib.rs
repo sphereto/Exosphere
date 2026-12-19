@@ -32,6 +32,7 @@ mod schedule_runner;
 mod schedules;
 mod settings;
 mod startup;
+pub mod tls;
 mod ui;
 pub use metrics::{metrics_tick, run_metrics, Sampler};
 

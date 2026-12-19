@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The build workflow asked cargo for a package called `exosphere-panel`, which does not exist. The package is `exosphere-web`; `exosphere-panel` is the program inside it.
 
 ### Changed
+- The "servers run under THIS account" warning is no longer shown with `--agent-service`.
 - `argon2` 0.6. Passwords already stored still work; a test keeps a hash made before the upgrade.
 - `sysinfo` 0.40. Building from source now needs Rust 1.95 or newer. Host totals show null if the system cannot be asked.
 
@@ -16,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `exosphere-setup` now installs the panel as a Windows service (under its own account) instead of a start file.
 
 ### Added
+- HTTPS for the public door: `--tls-cert` and `--tls-key`, renewed certificates picked up without a restart (docs/HTTPS.md).
 - `exosphere-agent install-panel`: the panel as a Windows service under its own account.
 - `exosphere-setup`: console installer with quick and `--advanced` setup (agent service, start file, first administrator).
 - With `--agent-service`, Start, Stop and the console go through the agent, so each server runs as its own account.

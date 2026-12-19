@@ -6,7 +6,9 @@ What is left, in the order it is planned. Nothing here is a promise of a date.
    the `--agent-service` panel option. Needs trying on a real PC.
 2. **Start servers under their own accounts**, with Job Object limits. The
    launch itself is written and tested in CI; the panel does not use it yet.
-3. **HTTPS** and safe access from the internet.
+3. **HTTPS** and safe access from the internet. Written: HTTPS from a
+   certificate you provide (`docs/HTTPS.md`). Not yet: getting certificates
+   automatically, a firewall rule for the panel port, the setup wizard asking.
 4. **Easy install with a setup wizard** (below). Written: a console
    wizard, `exosphere-setup`, which installs the panel as a service. Not yet: a
    browser wizard, HTTPS.
