@@ -40,6 +40,6 @@ tokio-util = { version = "0.7", features = ["io"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 futures-util = "0.3.34"
 tempfile = "3.27.0"
-tokio-tungstenite = "0.29.0"
+tokio-tungstenite = "0.30.0"
 zip = { version = "9", default-features = false }
 tower = { version = "0.5.3", features = ["util"] }
