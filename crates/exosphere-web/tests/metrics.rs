@@ -94,12 +94,14 @@ struct Service {
     inner: MemoryAgent,
     running: AtomicBool,
     reading: AtomicBool,
+    started: std::sync::Mutex<Vec<AgentCommand>>,
 }
 
 impl AgentLink for Service {
     fn send(&self, command: &AgentCommand) -> Result<AgentReply, AgentError> {
         match command {
             AgentCommand::StartProcess { .. } => {
+                self.started.lock().unwrap().push(command.clone());
                 self.running.store(true, Ordering::SeqCst);
                 Ok(AgentReply::Done)
             }
@@ -140,6 +142,7 @@ async fn a_server_run_by_the_service_is_measured_by_asking_the_agent() {
         inner: MemoryAgent::new(),
         running: AtomicBool::new(false),
         reading: AtomicBool::new(false),
+        started: Default::default(),
     });
     let mut rt = exosphere_web::RuntimeConfig::new(dir.path().join("servers"));
     rt.java = Some(fake_java(dir.path()));
@@ -161,6 +164,21 @@ async fn a_server_run_by_the_service_is_measured_by_asking_the_agent() {
     let mut alice = login_user(&w, "alice");
     let r = alice.post_csrf("/api/servers/survival/power", json!({"action": "start"}));
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    // The agent is given the server's stop command, so it can stop the server
+    // cleanly when the agent itself is stopped.
+    for _ in 0..30 {
+        if !service.started.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    match service.started.lock().unwrap().first() {
+        Some(AgentCommand::StartProcess { stop_line, .. }) => {
+            assert_eq!(stop_line.as_deref(), Some("stop"));
+        }
+        other => panic!("{other:?}"),
+    }
 
     let path = "/api/servers/survival/metrics";
     // The agent has no reading yet: nothing is recorded, and nothing breaks.

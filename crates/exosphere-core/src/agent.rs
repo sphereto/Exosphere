@@ -114,6 +114,11 @@ pub enum AgentCommand {
         args: Vec<String>,
         env: Vec<(String, String)>,
         limits: ServerLimits,
+        /// The console line that stops this server politely (Minecraft:
+        /// `stop`). With it the agent can stop the server cleanly when the
+        /// agent itself stops; without it the server is ended.
+        #[serde(default)]
+        stop_line: Option<String>,
     },
     /// `kill: false` stops politely first; `kill: true` ends the whole process tree.
     StopProcess {
@@ -247,9 +252,19 @@ impl AgentCommand {
                 }
             }
             AgentCommand::StartProcess {
-                program, args, env, ..
+                program,
+                args,
+                env,
+                stop_line,
+                ..
             } => {
                 validate_program(program)?;
+                if stop_line
+                    .as_ref()
+                    .is_some_and(|l| l.len() > policy.max_arg_len || l.contains(['\0', '\r', '\n']))
+                {
+                    return Err(ProtocolError::BadArg);
+                }
                 if args.len() > policy.max_args {
                     return Err(ProtocolError::TooManyArgs(policy.max_args));
                 }
@@ -325,6 +340,7 @@ mod tests {
                 cpu_cores: 2,
                 disk_gib: 10,
             },
+            stop_line: None,
         }
     }
 
@@ -501,5 +517,82 @@ mod tests {
         assert!(
             serde_json::from_str::<AgentCommand>(r#"{"cmd":"run","program":"cmd.exe"}"#).is_err()
         );
+    }
+
+    #[test]
+    fn a_stop_line_is_one_short_line_or_absent() {
+        let policy = AgentPolicy::new(PortPolicy::default());
+        let with = |line: Option<&str>| match start(
+            ProgramRef::Runtime {
+                name: "java".into(),
+            },
+            vec![],
+            vec![],
+        ) {
+            AgentCommand::StartProcess {
+                server_id,
+                program,
+                args,
+                env,
+                limits,
+                ..
+            } => AgentCommand::StartProcess {
+                server_id,
+                program,
+                args,
+                env,
+                limits,
+                stop_line: line.map(String::from),
+            },
+            _ => unreachable!(),
+        };
+        assert!(with(None).validate(&policy).is_ok());
+        assert!(with(Some("stop")).validate(&policy).is_ok());
+        for bad in [
+            "two\nlines",
+            "ends\r",
+            "nul\0",
+            &"x".repeat(policy.max_arg_len + 1),
+        ] {
+            assert!(with(Some(bad)).validate(&policy).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_start_without_a_stop_line_still_reads() {
+        let with = match start(
+            ProgramRef::Runtime {
+                name: "java".into(),
+            },
+            vec![],
+            vec![],
+        ) {
+            AgentCommand::StartProcess {
+                server_id,
+                program,
+                args,
+                env,
+                limits,
+                ..
+            } => AgentCommand::StartProcess {
+                server_id,
+                program,
+                args,
+                env,
+                limits,
+                stop_line: Some("stop".into()),
+            },
+            _ => unreachable!(),
+        };
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains(r#""stop_line":"stop""#), "{json}");
+        assert_eq!(serde_json::from_str::<AgentCommand>(&json).unwrap(), with);
+        // What a sender that does not know the field sends.
+        let old = json.replace(r#","stop_line":"stop""#, "");
+        assert!(!old.contains("stop_line"), "{old}");
+        match serde_json::from_str::<AgentCommand>(&old).unwrap() {
+            AgentCommand::StartProcess { stop_line, .. } => assert_eq!(stop_line, None),
+            other => panic!("{other:?}"),
+        }
     }
 }

@@ -4,8 +4,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use exosphere_core::agent::{ProgramRef, ServerId};
 use exosphere_core::limits::ServerLimits;
@@ -87,6 +89,17 @@ impl Console {
 struct Running {
     process: Arc<dyn Process>,
     input: SyncSender<String>,
+    /// The console line that stops this server politely, if it has one.
+    stop_line: Option<String>,
+}
+
+/// What `stop_all` did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StopAll {
+    /// Servers that stopped by themselves after being asked.
+    pub stopped: usize,
+    /// Servers that had no stop line or did not stop in time, and were ended.
+    pub ended: usize,
 }
 
 #[derive(Default)]
@@ -102,6 +115,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) struct Processes {
     spawner: Arc<dyn Spawner>,
     servers: Mutex<HashMap<String, Server>>,
+    /// Set by `stop_all`: nothing is started after that.
+    stopping: AtomicBool,
 }
 
 impl Processes {
@@ -109,9 +124,11 @@ impl Processes {
         Self {
             spawner,
             servers: Mutex::default(),
+            stopping: AtomicBool::new(false),
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn start(
         &self,
         id: &ServerId,
@@ -120,8 +137,12 @@ impl Processes {
         args: &[String],
         env: &[(String, String)],
         limits: &ServerLimits,
+        stop_line: Option<&str>,
     ) -> Result<(), String> {
         let mut servers = lock(&self.servers);
+        if self.stopping.load(Ordering::SeqCst) {
+            return Err("the agent is stopping".into());
+        }
         let server = servers.entry(id.as_str().to_string()).or_default();
         if let Some(old) = &server.running {
             if old.process.exit_code().is_none() {
@@ -154,8 +175,50 @@ impl Processes {
         server.running = Some(Running {
             process: spawned.process,
             input: send,
+            stop_line: stop_line.map(str::to_string),
         });
         Ok(())
+    }
+
+    /// Stops every server the way the panel would: types its stop line, waits
+    /// up to `grace` for the program to exit, and ends what is left. A server
+    /// with no stop line is ended at once. Nothing can be started afterwards.
+    pub(crate) fn stop_all(&self, grace: Duration) -> StopAll {
+        let mut running = Vec::new();
+        {
+            let servers = lock(&self.servers);
+            self.stopping.store(true, Ordering::SeqCst);
+            for server in servers.values() {
+                if let Some(r) = server.running.as_ref() {
+                    if r.process.exit_code().is_none() {
+                        running.push((r.process.clone(), r.input.clone(), r.stop_line.clone()));
+                    }
+                }
+            }
+        }
+        let mut result = StopAll::default();
+        let mut waiting = Vec::new();
+        for (process, input, line) in running {
+            if line.is_some_and(|line| input.try_send(line).is_ok()) {
+                waiting.push(process);
+            } else {
+                process.kill();
+                result.ended += 1;
+            }
+        }
+        let until = Instant::now() + grace;
+        while Instant::now() < until && waiting.iter().any(|p| p.exit_code().is_none()) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        for process in waiting {
+            if process.exit_code().is_none() {
+                process.kill();
+                result.ended += 1;
+            } else {
+                result.stopped += 1;
+            }
+        }
+        result
     }
 
     /// Stopping a server that is not running is not an error.

@@ -39,7 +39,7 @@ pub use memory::MemoryAgent;
 pub use pipe::Timed;
 #[cfg(windows)]
 pub use pipe::{connect_pipe, PipeServer};
-pub use processes::{Process, Spawned, Spawner};
+pub use processes::{Process, Spawned, Spawner, StopAll};
 pub use service::{
     service_agent, service_dir, tls_files, PANEL_SERVICE_NAME, PIPE_NAME, SERVICE_NAME,
 };

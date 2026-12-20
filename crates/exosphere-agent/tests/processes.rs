@@ -72,6 +72,7 @@ fn start_type_read_and_stop_over_the_protocol() {
             cpu_cores: 1,
             disk_gib: 1,
         },
+        stop_line: None,
     };
     let type_in = |line: &str| {
         panel.send(&AgentCommand::SendInput {

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use exosphere_agent::{
     create_or_load_key, is_sid, launch, platform_accounts, service_agent, service_dir, tls_files,
     AccountSpawner, Accounts, AgentLink, AgentReply, FirewallError, LocalAgent, NetshFirewall,
-    PipeServer, Process, Running, PANEL_SERVICE_NAME, PIPE_NAME, SERVICE_NAME,
+    PipeServer, Process, Running, StopAll, PANEL_SERVICE_NAME, PIPE_NAME, SERVICE_NAME,
 };
 use exosphere_core::agent::{AgentCommand, AgentPolicy, PortPolicy, ProgramRef, ServerId};
 use exosphere_core::limits::ServerLimits;
@@ -354,6 +354,10 @@ fn install_panel(args: &[String]) -> Result {
 /// to wait a little longer than this (see `STOP_WAIT`).
 const PANEL_GRACE: Duration = Duration::from_secs(25);
 const STOP_WAIT: Duration = Duration::from_secs(30);
+/// How long the agent gives the servers it runs to stop by themselves (saving
+/// a world takes a while) before it ends what is left, and what Windows is told.
+const SERVERS_GRACE: Duration = Duration::from_secs(45);
+const SERVERS_WAIT: Duration = Duration::from_secs(60);
 
 /// Keeps the panel running as its own account until told to stop, and keeps
 /// what it prints in `panel.log`. `stopping` is called when the stop begins.
@@ -578,13 +582,17 @@ fn console(root: &Path, accounts: &Arc<dyn Accounts>, limits: &ServerLimits) -> 
     let agent = LocalAgent::new(AgentPolicy::new(PortPolicy::default()), root.into())
         .with_spawner(Arc::new(spawner));
     let id = || ServerId::new("ci-launch");
-    agent.send(&AgentCommand::StartProcess {
-        server_id: id()?,
-        program: ProgramRef::Runtime { name: "cmd".into() },
-        args: vec!["/d".into()],
-        env: vec![],
-        limits: *limits,
-    })?;
+    let start = |stop_line: Option<&str>| -> Result<AgentCommand> {
+        Ok(AgentCommand::StartProcess {
+            server_id: id()?,
+            program: ProgramRef::Runtime { name: "cmd".into() },
+            args: vec!["/d".into()],
+            env: vec![],
+            limits: *limits,
+            stop_line: stop_line.map(String::from),
+        })
+    };
+    agent.send(&start(None)?)?;
     for line in ["echo from-the-console", "exit"] {
         agent.send(&AgentCommand::SendInput {
             server_id: id()?,
@@ -613,11 +621,25 @@ fn console(root: &Path, accounts: &Arc<dyn Accounts>, limits: &ServerLimits) -> 
             break;
         }
     }
-    if all.contains("from-the-console") {
-        Ok(())
-    } else {
-        Err(format!("the console showed: {all}").into())
+    if !all.contains("from-the-console") {
+        return Err(format!("the console showed: {all}").into());
     }
+    // The agent stopping: a server that was given its stop line is asked to
+    // stop, and left to finish; nothing can be started after that.
+    agent.send(&start(Some("exit"))?)?;
+    let done = agent.stop_all(Duration::from_secs(20));
+    if done
+        != (StopAll {
+            stopped: 1,
+            ended: 0,
+        })
+    {
+        return Err(format!("stopping the agent's servers did this instead: {done:?}").into());
+    }
+    if agent.send(&start(None)?).is_ok() {
+        return Err("a server was started while the agent was stopping".into());
+    }
+    Ok(())
 }
 
 define_windows_service!(entry, service_main);
@@ -636,9 +658,10 @@ fn serve() -> Result {
         SERVICE_NAME
     };
     let handle = service_control_handler::register(name, move |control| match control {
-        // Shutdown: the PC is going down, and a service that does not ask for
-        // this is simply ended.
-        ServiceControl::Stop | ServiceControl::Shutdown => {
+        // The PC is going down, and a service that does not ask for this is
+        // simply ended. The agent asks for the early warning (preshutdown),
+        // which gives it longer, so its servers can save.
+        ServiceControl::Stop | ServiceControl::Shutdown | ServiceControl::Preshutdown => {
             let _ = stop.send(());
             ServiceControlHandlerResult::NoError
         }
@@ -650,8 +673,10 @@ fn serve() -> Result {
         handle.set_service_status(ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,
             current_state: state,
-            controls_accepted: if running {
+            controls_accepted: if running && panel_mode {
                 ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN
+            } else if running {
+                ServiceControlAccept::STOP | ServiceControlAccept::PRESHUTDOWN
             } else {
                 ServiceControlAccept::empty()
             },
@@ -664,8 +689,8 @@ fn serve() -> Result {
     let report = |state, code| status(state, code, Duration::default());
     // Windows may end a service that stays silent for long; this says it is
     // stopping and how long that may take.
-    let stopping = || {
-        let _ = status(ServiceState::StopPending, 0, STOP_WAIT);
+    let stopping = |wait: Duration| {
+        let _ = status(ServiceState::StopPending, 0, wait);
     };
     let ready = || -> Result<_> {
         let args: Vec<String> = std::env::args().skip(2).collect();
@@ -692,19 +717,25 @@ fn serve() -> Result {
     if panel_mode {
         report(ServiceState::Running, 0)?;
         let args: Vec<String> = std::env::args().skip(2).collect();
-        let result = host_panel(&args, stopped, &stopping);
+        let result = host_panel(&args, stopped, &|| stopping(STOP_WAIT));
         report(ServiceState::Stopped, u32::from(result.is_err()))?;
         return result;
     }
     match ready() {
         Ok((mut pipe, key, agent)) => {
+            let agent = Arc::new(agent);
+            let serving = agent.clone();
             std::thread::spawn(move || loop {
-                if pipe.serve_next(&key, &agent).is_err() {
+                if pipe.serve_next(&key, &*serving).is_err() {
                     std::thread::sleep(Duration::from_millis(200));
                 }
             });
             report(ServiceState::Running, 0)?;
             let _ = stopped.recv();
+            stopping(SERVERS_WAIT);
+            // The servers are told to stop as the panel would tell them; only
+            // one that does not stop in time, or has no stop command, is ended.
+            agent.stop_all(SERVERS_GRACE);
             report(ServiceState::Stopped, 0)?;
         }
         Err(e) => {

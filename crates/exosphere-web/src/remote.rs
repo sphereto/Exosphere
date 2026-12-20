@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use exosphere_agent::{AgentLink, AgentReply};
 use exosphere_core::agent::{AgentCommand, ProgramRef, ServerId};
-use exosphere_core::launch::LaunchSpec;
+use exosphere_core::launch::{LaunchSpec, StopMethod};
 use exosphere_core::limits::ServerLimits;
 use exosphere_supervisor::Remote;
 
@@ -47,6 +47,11 @@ impl AgentServer {
             args: spec.args.clone(),
             env: spec.env.clone(),
             limits: *limits,
+            // So the agent can stop this server cleanly if it stops itself.
+            stop_line: match &spec.stop {
+                StopMethod::StdinCommand(line) => Some(line.clone()),
+                StopMethod::Terminate => None,
+            },
         };
         Ok(Self { agent, id, start })
     }

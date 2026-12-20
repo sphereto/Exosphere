@@ -121,6 +121,7 @@ fn unsupported_commands_after_validation_and_refused_before() {
                 cpu_cores: 1,
                 disk_gib: 1,
             },
+            stop_line: None,
         },
         AgentCommand::StopProcess {
             server_id: id("a"),

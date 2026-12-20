@@ -140,11 +140,17 @@ stopping meanwhile. `panel.log` says which happened: "the panel stopped by
 itself" or "the panel did not stop in time; ended it". The panel also stops if
 the host goes away, which closes that input.
 
-**Stopping the agent service ends the servers it runs, at once.** They live in
-the agent's job, and closing it ends every program in it, with no stop command
-first. Stop servers from the panel before stopping, restarting or reinstalling
-the agent, and before shutting the PC down. Stopping the panel does not touch
-them.
+**Stopping the agent service stops the servers it runs first.** The panel gives
+the agent each server's stop command when it starts it (Minecraft: `stop`). When
+the agent is stopped, or the PC is shutting down (the agent asks Windows for the
+early shutdown warning, which gives it longer), it types that command into every
+server, waits up to 45 seconds for them to exit, and only then ends what is
+left. A server that has no stop command, or does not stop in time, is ended.
+Windows is told the stop may take up to 60 seconds. No server can be started
+while this goes on. Stopping the panel does not touch the servers.
+
+A server started by an agent from before this has no stop command on record and
+is ended at once, so stop those from the panel first (and reinstall the agent).
 
 ## Easy install
 

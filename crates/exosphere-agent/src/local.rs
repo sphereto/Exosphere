@@ -11,7 +11,7 @@ use exosphere_core::agent::{AgentCommand, AgentPolicy, ServerId};
 
 use crate::accounts::Accounts;
 use crate::firewall::{platform_firewall, Firewall, FirewallError};
-use crate::processes::{Processes, Spawner};
+use crate::processes::{Processes, Spawner, StopAll};
 use crate::stats::Sampler;
 use crate::{AgentError, AgentLink, AgentReply};
 
@@ -51,6 +51,14 @@ impl LocalAgent {
             sampler: Mutex::new(None),
             stats_every: Duration::from_secs(2),
         }
+    }
+
+    /// Stops every server it runs, politely where it can, for when the agent
+    /// itself is stopping: see `Processes::stop_all`. Nothing starts after it.
+    pub fn stop_all(&self, grace: Duration) -> StopAll {
+        self.processes
+            .as_ref()
+            .map_or_else(StopAll::default, |p| p.stop_all(grace))
     }
 
     /// How often the system's process list is read again for `ReadStats`.
@@ -158,13 +166,22 @@ impl AgentLink for LocalAgent {
                 args,
                 env,
                 limits,
+                stop_line,
             } => {
                 let processes = self.processes("StartProcess is not implemented yet")?;
                 let AgentReply::FolderReady { path, .. } = self.prepare_folder(server_id)? else {
                     return Err(AgentError::Failed("no server folder".into()));
                 };
                 processes
-                    .start(server_id, &path, program, args, env, limits)
+                    .start(
+                        server_id,
+                        &path,
+                        program,
+                        args,
+                        env,
+                        limits,
+                        stop_line.as_deref(),
+                    )
                     .map(|()| AgentReply::Done)
                     .map_err(AgentError::Failed)
             }
