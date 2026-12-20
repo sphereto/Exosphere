@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `exosphere-setup` now installs the panel as a Windows service (under its own account) instead of a start file.
 
 ### Added
+- With `--agent-service`, deleting a server now removes the Windows account the agent made for it. If that fails the server is still deleted and the answer carries a `warning` with the command to finish by hand. The folder is still left in place.
 - `exosphere-setup --advanced` asks, when the address lets other PCs in, whether to open the panel's port in Windows Firewall and for an HTTPS certificate and key. Quick setup is unchanged.
 - `exosphere-agent install-panel --open-port N` makes one firewall rule for the panel (`Exosphere-panel`, private and domain networks only); `--tls-cert` and `--tls-key` copy a certificate into the panel's own folder. `uninstall` removes the rule.
 - HTTPS for the public door: `--tls-cert` and `--tls-key`, renewed certificates picked up without a restart (docs/HTTPS.md).

@@ -87,9 +87,10 @@ existing account the panel did not make is never touched. The password is
 random and never stored. Windows only, through Windows PowerShell, and only for an agent given a
 backend with `with_accounts`.
 
-**The panel does not call these yet.** They need admin rights, and the panel
-does not normally have them. That waits for the separate agent service, which
-must also grant the panel's account access to each folder.
+With `--agent-service` the agent makes a server's account when the server first
+starts, and the panel asks the agent to remove it when the server is deleted
+(the folder stays). A removal that fails does not undo the delete: the answer
+says so and how to finish by hand (`net user exo-<id> /delete`).
 
 ## Installing the service
 
@@ -120,8 +121,7 @@ folder. With `--agent-service` the panel now does this for Start, Stop and the c
 The `--runtime` name must match the program the panel would run (`java` for
 Java servers). An agent installed before this needs uninstalling and installing
 again. After a panel restart, pressing Start on a server the agent still runs
-reconnects to it. Not yet: CPU and memory graphs for these servers, and removing
-a server's account when the server is deleted.
+reconnects to it. Not yet: CPU and memory graphs for these servers.
 
 ## Easy install
 

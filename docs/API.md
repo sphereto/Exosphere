@@ -76,7 +76,7 @@ no access to a server gets `404`, never `403`, so server ids cannot be probed.
 | `POST /api/admin/servers` `{id, name, kind, memory_mib, cpu_cores, disk_gib, owner?}` | admin door | `kind` is `java`, `bedrock` or `custom`; checked against the host budget |
 | `POST /api/admin/servers/{id}/owner` `{username}` | admin door | the previous owner loses all access |
 | `POST /api/admin/servers/{id}/limits` `{memory_mib, cpu_cores, disk_gib}` | admin door | |
-| `POST /api/admin/servers/{id}/delete` | admin door | |
+| `POST /api/admin/servers/{id}/delete` | admin door | closes the server's firewall rules first (refused if one cannot be closed); with `--agent-service`, then removes its Windows account. If that fails the server is still deleted and the answer carries a `warning` saying how to remove the account by hand. The folder is left in place |
 
 Four permissions let a user run code as the server's limited account:
 `console.send`, `files.write`, `schedules.manage` and `startup.write`. Granting

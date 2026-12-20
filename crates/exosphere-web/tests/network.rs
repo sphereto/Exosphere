@@ -377,3 +377,71 @@ async fn without_an_agent_nothing_is_recorded() {
     assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(ports(&admin.get(LIST).body).is_empty());
 }
+
+fn service_world(dir: &Path) -> (World, Arc<MemoryAgent>) {
+    let agent = Arc::new(MemoryAgent::new());
+    let w = World::with_service_and_file_db(
+        dir,
+        WebConfig {
+            public_hosts: vec![PUBLIC_HOST.into()],
+            secure_cookies: true,
+            budget: Some(BUDGET),
+            runtime: Some(RuntimeConfig::new(dir.join("servers"))),
+            ports: PortPolicy::parse("25565-25599, 19132, 24454").unwrap(),
+            ..Default::default()
+        },
+        agent.clone(),
+    );
+    (w, agent)
+}
+
+fn remove_account(server: &str) -> AgentCommand {
+    AgentCommand::RemoveServerAccount {
+        server_id: ServerId::new(server).unwrap(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_server_run_by_the_service_removes_its_account() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (w, agent) = service_world(tmp.path());
+    let mut admin = with_server(&w);
+    let r = admin.post_csrf("/api/admin/servers/survival/delete", json!({}));
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.body["status"], "deleted");
+    assert!(r.body.get("warning").is_none(), "{:?}", r.body);
+    assert_eq!(agent.sent().last().unwrap(), &remove_account("survival"));
+    assert_eq!(
+        admin.get("/api/servers/survival").status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_that_cannot_be_removed_is_reported_not_a_reason_to_keep_the_server() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (w, agent) = service_world(tmp.path());
+    let mut admin = with_server(&w);
+    agent.fail_next(AgentError::Failed(
+        "an account with this name exists that the panel did not make".into(),
+    ));
+    let r = admin.post_csrf("/api/admin/servers/survival/delete", json!({}));
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.body["status"], "deleted");
+    let warning = r.body["warning"].as_str().unwrap();
+    assert!(warning.contains("exo-survival") && warning.contains("net user exo-survival /delete"));
+    assert!(warning.contains("did not make"));
+    assert_eq!(
+        admin.get("/api/servers/survival").status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_service_no_account_is_touched_on_delete() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (w, agent) = world(tmp.path());
+    let mut admin = with_server(&w);
+    admin.post_csrf("/api/admin/servers/survival/delete", json!({}));
+    assert!(!agent.sent().contains(&remove_account("survival")));
+}

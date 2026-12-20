@@ -18,7 +18,8 @@ use exosphere_core::limits::HostBudget;
 use exosphere_mail::MemoryMailer;
 use exosphere_store::{Auth, AuthConfig, Store};
 use exosphere_web::{
-    admin_router, public_router, shared_with_agent, shared_with_mailer, Shared, WebConfig,
+    admin_router, public_router, shared_with_agent, shared_with_mailer, shared_with_service_agent,
+    Shared, WebConfig,
 };
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -85,6 +86,30 @@ impl World {
         let mailer = Arc::new(MemoryMailer::new());
         World {
             shared: shared_with_agent(auth, cfg, mailer.clone(), Some(agent), move || {
+                c.load(Ordering::SeqCst)
+            }),
+            clock,
+            mailer,
+        }
+    }
+
+    /// Like `with_agent_and_file_db`, but the agent also runs the servers, as
+    /// the installed service does.
+    pub fn with_service_and_file_db(
+        dir: &std::path::Path,
+        cfg: WebConfig,
+        agent: Arc<dyn AgentLink>,
+    ) -> World {
+        let clock = Arc::new(AtomicU64::new(T0));
+        let c = clock.clone();
+        let key = exosphere_store::load_or_create_key(&dir.join("panel.key")).unwrap();
+        let auth = Auth::new(
+            Store::open(&dir.join("panel.db"), key).unwrap(),
+            AuthConfig::default(),
+        );
+        let mailer = Arc::new(MemoryMailer::new());
+        World {
+            shared: shared_with_service_agent(auth, cfg, mailer.clone(), agent, move || {
                 c.load(Ordering::SeqCst)
             }),
             clock,

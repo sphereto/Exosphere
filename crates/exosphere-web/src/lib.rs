@@ -120,10 +120,27 @@ fn system_clock() -> u64 {
 /// Like [`shared`], with the server work done by the installed agent service.
 pub fn shared_with_service(auth: Auth, cfg: WebConfig) -> Result<Arc<Shared>, String> {
     let agent = exosphere_agent::service_agent()?;
-    let service = agent.clone();
-    let shared = shared_with_agent(auth, cfg, Arc::new(SmtpMailer), Some(agent), system_clock);
+    Ok(shared_with_service_agent(
+        auth,
+        cfg,
+        Arc::new(SmtpMailer),
+        agent,
+        system_clock,
+    ))
+}
+
+/// Like [`shared_with_agent`], for an agent that also runs the servers, as the
+/// installed service does (tests pass a recording one).
+pub fn shared_with_service_agent(
+    auth: Auth,
+    cfg: WebConfig,
+    mailer: Arc<dyn Mailer>,
+    service: Arc<dyn AgentLink>,
+    clock: impl Fn() -> u64 + Send + Sync + 'static,
+) -> Arc<Shared> {
+    let shared = shared_with_agent(auth, cfg, mailer, Some(service.clone()), clock);
     let _ = shared.registry.service.set(service);
-    Ok(shared)
+    shared
 }
 
 pub fn shared_with_clock(
@@ -1402,13 +1419,42 @@ async fn admin_server_delete(
     .map_err(server_err)?;
     st.shared.sched.changed();
     // A deleted server must not keep running. Its folder is left in place:
-    // removing folders and accounts is a later agent command.
+    // removing folders is a later agent command.
     if let Some(p) = st.shared.registry.remove(&id) {
         if p.is_running() {
             p.kill().await;
         }
     }
+    // When the agent service runs the servers, each one has an account of its
+    // own. The record is gone by now, so a failure here cannot undo the delete:
+    // it is reported, for the administrator to finish by hand.
+    let mut body = json!({ "status": "deleted" });
+    if let Some(why) = remove_account(&st, &id).await {
+        eprintln!("exosphere: {why}");
+        body["warning"] = json!(why);
+    }
     // A later server with this id must not inherit the history.
     st.shared.metrics.forget(&id);
-    Ok(ok(StatusCode::OK, json!({ "status": "deleted" })))
+    Ok(ok(StatusCode::OK, body))
+}
+
+/// Removes the account the agent service made for the server, if the service
+/// runs the servers. The reason, if it could not be removed.
+async fn remove_account(st: &AppState, id: &str) -> Option<String> {
+    let agent = st.shared.registry.service.get()?.clone();
+    // An id the agent would not accept never had an account.
+    let server_id = ServerId::new(id).ok()?;
+    let account = server_id.account_name();
+    let sent = tokio::task::spawn_blocking(move || {
+        agent.send(&AgentCommand::RemoveServerAccount { server_id })
+    })
+    .await;
+    let why = match sent {
+        Ok(Ok(_)) => return None,
+        Ok(Err(e)) => e.to_string(),
+        Err(e) => e.to_string(),
+    };
+    Some(format!(
+        "the server was deleted, but its Windows account {account} could not be removed ({why}); remove it yourself with: net user {account} /delete"
+    ))
 }
