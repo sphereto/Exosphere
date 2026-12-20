@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use exosphere_agent::{
-    create_or_load_key, is_sid, launch, platform_accounts, service_agent, service_dir,
-    AccountSpawner, Accounts, AgentLink, AgentReply, LocalAgent, PipeServer, Process, Running,
-    PANEL_SERVICE_NAME, PIPE_NAME, SERVICE_NAME,
+    create_or_load_key, is_sid, launch, platform_accounts, service_agent, service_dir, tls_files,
+    AccountSpawner, Accounts, AgentLink, AgentReply, FirewallError, LocalAgent, NetshFirewall,
+    PipeServer, Process, Running, PANEL_SERVICE_NAME, PIPE_NAME, SERVICE_NAME,
 };
 use exosphere_core::agent::{AgentCommand, AgentPolicy, PortPolicy, ProgramRef, ServerId};
 use exosphere_core::limits::ServerLimits;
@@ -34,12 +34,17 @@ struct Options {
     state_dir: Option<PathBuf>,
     grants: Vec<PathBuf>,
     panel_exe: Option<PathBuf>,
+    /// Open this port in Windows Firewall for the panel.
+    open_port: Option<u16>,
+    /// Certificate and key for the panel's HTTPS, copied into its own folder.
+    tls: Option<(PathBuf, PathBuf)>,
 }
 
 fn options(args: &[String], sid_required: bool) -> Result<Options> {
     let (mut data_root, mut panel_sid, mut ports) = (None, None, None);
     let mut runtimes = Vec::new();
     let (mut state_dir, mut grants, mut panel_exe) = (None, Vec::new(), None);
+    let (mut open_port, mut tls_cert, mut tls_key) = (None, None, None);
     for pair in args.chunks(2) {
         let [name, value] = pair else {
             return Err(format!("{} needs a value", pair[0]).into());
@@ -51,6 +56,12 @@ fn options(args: &[String], sid_required: bool) -> Result<Options> {
             "--state-dir" => state_dir = Some(std::path::absolute(value)?),
             "--grant" => grants.push(std::path::absolute(value)?),
             "--panel-exe" => panel_exe = Some(std::path::absolute(value)?),
+            "--open-port" => {
+                let port = value.parse::<u16>().ok().filter(|p| *p > 0);
+                open_port = Some(port.ok_or("--open-port is a port number, 1 to 65535")?);
+            }
+            "--tls-cert" => tls_cert = Some(std::path::absolute(value)?),
+            "--tls-key" => tls_key = Some(std::path::absolute(value)?),
             "--runtime" => {
                 runtime(value)?;
                 runtimes.push(value.clone());
@@ -66,6 +77,11 @@ fn options(args: &[String], sid_required: bool) -> Result<Options> {
     if sid_required && !is_sid(&panel_sid) {
         return Err("--panel-sid is not a SID (see `whoami /user`)".into());
     }
+    let tls = match (tls_cert, tls_key) {
+        (Some(cert), Some(key)) => Some((cert, key)),
+        (None, None) => None,
+        _ => return Err("--tls-cert and --tls-key go together".into()),
+    };
     Ok(Options {
         data_root: data_root.ok_or("--data-root is required")?,
         panel_sid,
@@ -74,6 +90,8 @@ fn options(args: &[String], sid_required: bool) -> Result<Options> {
         state_dir,
         grants,
         panel_exe,
+        open_port,
+        tls,
     })
 }
 
@@ -240,6 +258,8 @@ fn uninstall() -> Result {
     if let Some(accounts) = platform_accounts(None) {
         let _ = accounts.remove(PANEL_ACCOUNT);
     }
+    // The rule is only ever made by install-panel; one that is not there is fine.
+    let _ = NetshFirewall::close_panel();
     Ok(())
 }
 
@@ -267,6 +287,7 @@ fn install_panel(args: &[String]) -> Result {
         .position(|a| a == "--")
         .ok_or("end these options with --, then the panel's own")?;
     let (mine, panel_args) = (&args[..split], &args[split + 1..]);
+    let mut panel_args: Vec<OsString> = panel_args.iter().map(OsString::from).collect();
     let mut o = options(mine, false)?;
     let state = o.state_dir.clone().ok_or("--state-dir is required")?;
     let accounts = platform_accounts(None).ok_or("no accounts here")?;
@@ -274,6 +295,21 @@ fn install_panel(args: &[String]) -> Result {
     // Makes the account and locks the folder holding the panel's data to it.
     accounts.create(PANEL_ACCOUNT, &state)?;
     o.panel_sid = accounts.sid(PANEL_ACCOUNT)?;
+    // The certificate goes into the folder only the panel's account can open, so
+    // the panel can read it and nobody else can read the key. Renewals go to the
+    // same two names.
+    if let Some((cert, key)) = &o.tls {
+        let (cert_to, key_to) = tls_files(&state);
+        for (from, to) in [(cert, &cert_to), (key, &key_to)] {
+            std::fs::copy(from, to).map_err(|e| format!("cannot copy {} ({e})", from.display()))?;
+        }
+        panel_args.extend([
+            "--tls-cert".into(),
+            cert_to.into(),
+            "--tls-key".into(),
+            key_to.into(),
+        ]);
+    }
     let modify = format!("*{}:(OI)(CI)M", o.panel_sid);
     for path in std::iter::once(&o.data_root).chain(&o.grants) {
         std::fs::create_dir_all(path)?;
@@ -296,9 +332,22 @@ fn install_panel(args: &[String]) -> Result {
         state.into(),
         "--".into(),
     ];
-    launch.extend(panel_args.iter().map(OsString::from));
+    launch.extend(panel_args);
     let after = vec![ServiceDependency::Service(SERVICE_NAME.into())];
-    create_service(PANEL_SERVICE_NAME, "Exosphere panel", agent, launch, after)
+    create_service(PANEL_SERVICE_NAME, "Exosphere panel", agent, launch, after)?;
+    if let Some(port) = o.open_port {
+        // The panel works without it, only not from other PCs: say so and go on.
+        if let Err(e) = NetshFirewall::open_panel(port) {
+            let why = match e {
+                FirewallError::Failed(why) => why,
+                FirewallError::Unsupported => "this PC has no firewall backend".into(),
+            };
+            eprintln!(
+                "exosphere-agent: the panel is installed, but Windows Firewall was not opened for port {port} ({why}). Allow TCP port {port} yourself to let other PCs in."
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Keeps the panel running as its own account until told to stop, and keeps

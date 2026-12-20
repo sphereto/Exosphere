@@ -97,6 +97,28 @@ pub fn netsh_add(rule: &str, port: u16, proto: Proto) -> Vec<String> {
     ])
 }
 
+/// The one rule for the panel's own port. It is not a name
+/// `is_exosphere_rule` accepts, so no server command can reach it.
+pub const PANEL_RULE: &str = "Exosphere-panel";
+
+/// Lets other PCs reach the panel's public port. Private and domain networks
+/// only: a PC that sits on a public network (a cafe, say) stays closed.
+pub fn netsh_add_panel(port: u16) -> Vec<String> {
+    args(&[
+        "advfirewall",
+        "firewall",
+        "add",
+        "rule",
+        &format!("name={PANEL_RULE}"),
+        "dir=in",
+        "action=allow",
+        "enable=yes",
+        "profile=private,domain",
+        "protocol=TCP",
+        &format!("localport={port}"),
+    ])
+}
+
 fn args(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }
@@ -150,6 +172,30 @@ impl NetshFirewall {
     // exit code is used, never the text, because the text is translated.
     fn exists(rule: &str) -> Result<bool, FirewallError> {
         Self::run(&netsh_show(rule))
+    }
+
+    /// Allows inbound TCP to the panel's port. Repeating replaces the rule.
+    pub fn open_panel(port: u16) -> Result<(), FirewallError> {
+        Self::close_panel()?;
+        if Self::run(&netsh_add_panel(port))? {
+            Ok(())
+        } else {
+            Err(FirewallError::Failed("netsh could not add the rule".into()))
+        }
+    }
+
+    /// Removes the panel's rule. One that is already gone is not an error.
+    pub fn close_panel() -> Result<(), FirewallError> {
+        if !Self::exists(PANEL_RULE)? {
+            return Ok(());
+        }
+        if Self::run(&netsh_delete(PANEL_RULE))? {
+            Ok(())
+        } else {
+            Err(FirewallError::Failed(
+                "netsh could not delete the rule".into(),
+            ))
+        }
     }
 }
 
@@ -300,6 +346,31 @@ mod tests {
             netsh_show("exosphere-smp-25565-tcp")[2],
             "show",
             "the existence check never changes anything"
+        );
+    }
+
+    #[test]
+    fn the_panel_rule_is_apart_from_the_server_rules() {
+        assert!(!is_exosphere_rule(PANEL_RULE));
+        assert!(MemoryFirewall::new()
+            .open(PANEL_RULE, 8080, Proto::Tcp)
+            .is_err());
+        assert!(MemoryFirewall::new().close(PANEL_RULE).is_err());
+        assert_eq!(
+            netsh_add_panel(8080),
+            [
+                "advfirewall",
+                "firewall",
+                "add",
+                "rule",
+                "name=Exosphere-panel",
+                "dir=in",
+                "action=allow",
+                "enable=yes",
+                "profile=private,domain",
+                "protocol=TCP",
+                "localport=8080"
+            ]
         );
     }
 

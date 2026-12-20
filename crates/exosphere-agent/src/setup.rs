@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! exosphere-setup              quick setup: a few questions, sensible defaults
-//! exosphere-setup --advanced   every choice
+//! exosphere-setup --advanced   every choice, including the firewall and HTTPS
 //! ```
 //! `--unattended` takes the quick answers; the administrator then comes from
 //! EXO_SETUP_USER and EXO_SETUP_PASSWORD. `--no-launch` leaves out creating the

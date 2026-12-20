@@ -7,11 +7,13 @@ What is left, in the order it is planned. Nothing here is a promise of a date.
 2. **Start servers under their own accounts**, with Job Object limits. The
    launch itself is written and tested in CI; the panel does not use it yet.
 3. **HTTPS** and safe access from the internet. Written: HTTPS from a
-   certificate you provide (`docs/HTTPS.md`). Not yet: getting certificates
-   automatically, a firewall rule for the panel port, the setup wizard asking.
+   certificate you provide (`docs/HTTPS.md`), a firewall rule for the panel
+   port, and the advanced wizard asking for both. Not yet: getting
+   certificates automatically.
 4. **Easy install with a setup wizard** (below). Written: a console
-   wizard, `exosphere-setup`, which installs the panel as a service. Not yet: a
-   browser wizard, HTTPS.
+   wizard, `exosphere-setup`, which installs the panel as a service and, in
+   advanced setup, asks about the firewall and HTTPS. Not yet: a browser
+   wizard.
 5. **Web pages** for the features that have none yet.
 
 ## Easy install with a setup wizard

@@ -31,6 +31,10 @@ pub struct Plan {
     pub java: Option<PathBuf>,
     pub public: String,
     pub admin: String,
+    /// Open the public port in Windows Firewall for other PCs. Off unless asked.
+    pub open_firewall: bool,
+    /// Certificate and private key (PEM files) for HTTPS on the public door.
+    pub tls: Option<(PathBuf, PathBuf)>,
 }
 
 /// Quick setup: sensible for a PC that does other things too.
@@ -50,12 +54,26 @@ pub fn suggest(m: &Machine) -> Plan {
         java: m.java.clone(),
         public: "127.0.0.1:8080".into(),
         admin: "127.0.0.1:8745".into(),
+        open_firewall: false,
+        tls: None,
     }
 }
 
+/// The port of an address such as `0.0.0.0:8080`.
+pub fn port_of(addr: &str) -> Option<u16> {
+    addr.parse::<SocketAddr>().ok().map(|a| a.port())
+}
+
+/// True when other PCs could connect to this address.
+fn reaches_others(addr: &str) -> bool {
+    addr.parse::<SocketAddr>()
+        .is_ok_and(|a| !a.ip().is_loopback())
+}
+
 pub fn describe(p: &Plan) -> String {
-    format!(
-        "  Servers folder   {}\n  Memory for servers  {} MiB (the PC keeps {} MiB)\n  CPU cores        {}\n  Disk             {} GiB\n  Java             {}\n  Users open       http://{}\n  Administrator    http://{} (this PC only)\n",
+    let scheme = if p.tls.is_some() { "https" } else { "http" };
+    let mut text = format!(
+        "  Servers folder   {}\n  Memory for servers  {} MiB (the PC keeps {} MiB)\n  CPU cores        {}\n  Disk             {} GiB\n  Java             {}\n  Users open       {scheme}://{}\n  Administrator    http://{} (this PC only)\n",
         p.data_root.display(),
         p.memory_mib,
         p.reserved_mib,
@@ -64,7 +82,16 @@ pub fn describe(p: &Plan) -> String {
         p.java.as_ref().map_or("not found: add it later".into(), |j| j.display().to_string()),
         p.public,
         p.admin,
-    )
+    );
+    if let Some((cert, _)) = &p.tls {
+        text += &format!("  HTTPS            certificate {}\n", cert.display());
+    }
+    if let (true, Some(port)) = (p.open_firewall, port_of(&p.public)) {
+        text += &format!(
+            "  Firewall         opens port {port} for other PCs (private and domain networks)\n"
+        );
+    }
+    text
 }
 
 fn field<T>(
@@ -105,6 +132,30 @@ fn full_path(s: &str) -> Result<PathBuf, String> {
     p.is_absolute()
         .then_some(p)
         .ok_or_else(|| "give the full path, such as C:\\Exosphere".into())
+}
+
+fn yes_no(s: &str) -> Result<bool, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "y" | "yes" => Ok(true),
+        "n" | "no" => Ok(false),
+        _ => Err("answer yes or no".into()),
+    }
+}
+
+/// A full path to a PEM file that holds what the question is about.
+fn pem_file(marker: &'static str, what: &'static str) -> impl Fn(&str) -> Result<PathBuf, String> {
+    move |s| {
+        let path = full_path(s)?;
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        if text.contains(marker) {
+            Ok(path)
+        } else {
+            Err(format!(
+                "that file holds no {what} (a PEM file is expected)"
+            ))
+        }
+    }
 }
 
 /// Advanced setup: every choice, with the quick answer as the default.
@@ -177,7 +228,78 @@ pub fn ask(mut p: Plan, input: &mut impl BufRead, out: &mut impl Write) -> io::R
             .map(|_| s.to_string())
             .map_err(|_| "such as 127.0.0.1:8080, or 0.0.0.0:8080 to let others in".into())
     })?;
+    (p.open_firewall, p.tls) = (false, None);
+    // Both questions matter only when other PCs can connect at all.
+    if let (true, Some(port)) = (reaches_others(&p.public), port_of(&p.public)) {
+        p.open_firewall = field(
+            i,
+            o,
+            &format!("Open port {port} in Windows Firewall so other PCs can connect (yes/no)"),
+            "yes",
+            yes_no,
+        )?;
+        let cert = field(
+            i,
+            o,
+            "HTTPS certificate file (PEM with the full chain, empty for plain HTTP)",
+            "",
+            |s| {
+                if s.is_empty() {
+                    Ok(None)
+                } else {
+                    pem_file("BEGIN CERTIFICATE", "certificate")(s).map(Some)
+                }
+            },
+        )?;
+        if let Some(cert) = cert {
+            let key = field(
+                i,
+                o,
+                "HTTPS private key file (PEM)",
+                "",
+                pem_file("PRIVATE KEY", "private key"),
+            )?;
+            p.tls = Some((cert, key));
+        }
+    }
     Ok(p)
+}
+
+/// What follows `exosphere-agent.exe` to install the services: the agent's own
+/// options, then `--` and the panel's.
+pub fn install_args(p: &Plan, panel_exe: &Path) -> Vec<String> {
+    let path = |p: &Path| p.display().to_string();
+    let mut args: Vec<String> = vec![
+        "install-panel".into(),
+        "--data-root".into(),
+        path(&p.data_root),
+        "--state-dir".into(),
+        path(&p.state_dir),
+        "--grant".into(),
+        path(&p.backups_dir),
+        "--panel-exe".into(),
+        path(panel_exe),
+    ];
+    if let Some(ports) = &p.ports {
+        args.extend(["--ports".into(), ports.clone()]);
+    }
+    if let Some(java) = &p.java {
+        args.extend(["--runtime".into(), format!("java={}", java.display())]);
+    }
+    if let (true, Some(port)) = (p.open_firewall, port_of(&p.public)) {
+        args.extend(["--open-port".into(), port.to_string()]);
+    }
+    if let Some((cert, key)) = &p.tls {
+        args.extend([
+            "--tls-cert".into(),
+            path(cert),
+            "--tls-key".into(),
+            path(key),
+        ]);
+    }
+    args.push("--".into());
+    args.extend(panel_args(p));
+    args
 }
 
 /// The panel's own options, as they follow `--` in `install-panel`.
@@ -240,12 +362,14 @@ mod tests {
     #[test]
     fn advanced_setup_keeps_defaults_and_asks_again_on_a_bad_answer() {
         let mut out = Vec::new();
-        // Folder: kept. Memory: "lots" is refused, then 4096. Rest: kept.
-        let answers = "\nlots\n4096\n\n\n\n\n0.0.0.0:9000\n";
+        // Folder: kept. Memory: "lots" is refused, then 4096. Rest: kept, the
+        // firewall question included, and no certificate.
+        let answers = "\nlots\n4096\n\n\n\n\n0.0.0.0:9000\n\n\n";
         let p = ask(suggest(&machine()), &mut answers.as_bytes(), &mut out).unwrap();
         assert_eq!(p.memory_mib, 4096);
         assert_eq!(p.cpu_cores, 8);
         assert_eq!(p.public, "0.0.0.0:9000");
+        assert!(p.open_firewall && p.tls.is_none());
         assert!(String::from_utf8(out).unwrap().contains("whole number"));
         assert!(ask(
             suggest(&machine()),
@@ -264,5 +388,83 @@ mod tests {
         assert!(args.contains("--agent-service") && args.contains("--memory-mib 12288"));
         assert!(args.contains("--java /j/java.exe") && args.contains("--ports 25565-25570"));
         assert!(p.db.starts_with(&p.state_dir));
+    }
+
+    /// Answers for everything before the address: all kept.
+    const KEEP: &str = "\n\n\n\n\n\n";
+
+    fn pem(dir: &Path, name: &str, text: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_panel_only_this_pc_can_reach_gets_no_questions_and_no_rule() {
+        let mut p = suggest(&machine());
+        (p.open_firewall, p.tls) = (true, Some(("c".into(), "k".into())));
+        let answers = format!("{KEEP}127.0.0.1:9000\n");
+        let p = ask(p, &mut answers.as_bytes(), &mut Vec::new()).unwrap();
+        assert!(!p.open_firewall && p.tls.is_none());
+        let args = install_args(&p, Path::new("/x/exosphere-panel.exe")).join(" ");
+        assert!(!args.contains("--open-port") && !args.contains("--tls-cert"));
+    }
+
+    #[test]
+    fn the_firewall_can_be_declined_and_https_is_checked_before_it_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let cert = pem(dir.path(), "c.pem", "-----BEGIN CERTIFICATE-----\nAA\n");
+        let key = pem(dir.path(), "k.pem", "-----BEGIN PRIVATE KEY-----\nAA\n");
+        let notes = pem(dir.path(), "n.txt", "hello");
+        // Firewall: no. Certificate: a note file is refused, a missing one
+        // is refused, then the real one. Key: the certificate is refused, then
+        // the real one.
+        let answers = format!(
+            "{KEEP}0.0.0.0:443\nno\n{}\n{}\n{}\n{}\n{}\n",
+            notes.display(),
+            dir.path().join("missing.pem").display(),
+            cert.display(),
+            cert.display(),
+            key.display(),
+        );
+        let mut out = Vec::new();
+        let p = ask(suggest(&machine()), &mut answers.as_bytes(), &mut out).unwrap();
+        assert!(!p.open_firewall);
+        assert_eq!(p.tls, Some((cert, key)));
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("holds no certificate") && out.contains("cannot read"));
+        assert!(out.contains("holds no private key"));
+        let shown = describe(&p);
+        assert!(shown.contains("https://0.0.0.0:443") && !shown.contains("Firewall"));
+    }
+
+    #[test]
+    fn the_installer_is_told_the_port_and_the_certificate() {
+        let mut p = suggest(&machine());
+        p.public = "0.0.0.0:8443".into();
+        p.open_firewall = true;
+        p.tls = Some((PathBuf::from("/t/c.pem"), PathBuf::from("/t/k.pem")));
+        let args = install_args(&p, Path::new("/x/exosphere-panel.exe"));
+        let dashes = args.iter().position(|a| a == "--").unwrap();
+        let mine = args[..dashes].join(" ");
+        assert!(mine.starts_with("install-panel --data-root"));
+        assert!(mine.contains("--open-port 8443"));
+        assert!(mine.contains("--tls-cert /t/c.pem --tls-key /t/k.pem"));
+        // The certificate options are the agent's: it copies the files into
+        // the panel's own folder and gives the panel the new paths.
+        let theirs = args[dashes + 1..].join(" ");
+        assert!(theirs.contains("--public 0.0.0.0:8443") && !theirs.contains("--tls"));
+        assert!(describe(&p).contains("opens port 8443"));
+        assert_eq!(port_of("0.0.0.0:8443"), Some(8443));
+        assert_eq!(port_of("nonsense"), None);
+    }
+
+    #[test]
+    fn quick_setup_changes_nothing_about_the_network() {
+        let p = suggest(&machine());
+        assert!(!p.open_firewall && p.tls.is_none());
+        let args = install_args(&p, Path::new("/x/exosphere-panel.exe")).join(" ");
+        assert!(!args.contains("--open-port") && !args.contains("--tls"));
+        assert!(describe(&p).contains("http://127.0.0.1:8080"));
     }
 }

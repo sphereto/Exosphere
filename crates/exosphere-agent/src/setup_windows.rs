@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use exosphere_agent::wizard::{ask, describe, panel_args, suggest, Machine, Plan};
+use exosphere_agent::wizard::{ask, describe, install_args, suggest, Machine, Plan};
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows_sys::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
@@ -138,22 +138,7 @@ fn post_setup(admin: &str, user: &str, pass: &str) -> Result {
 fn install(p: &Plan, here: &Path) -> Result {
     println!("Installing the agent and the panel as services...");
     let mut cmd = Command::new(here.join("exosphere-agent.exe"));
-    cmd.arg("install-panel")
-        .arg("--data-root")
-        .arg(&p.data_root)
-        .arg("--state-dir")
-        .arg(&p.state_dir)
-        .arg("--grant")
-        .arg(&p.backups_dir)
-        .arg("--panel-exe")
-        .arg(here.join("exosphere-panel.exe"));
-    if let Some(ports) = &p.ports {
-        cmd.args(["--ports", ports]);
-    }
-    if let Some(java) = &p.java {
-        cmd.arg("--runtime").arg(format!("java={}", java.display()));
-    }
-    cmd.arg("--").args(panel_args(p));
+    cmd.args(install_args(p, &here.join("exosphere-panel.exe")));
     if !cmd.status()?.success() {
         return Err("the services could not be installed".into());
     }

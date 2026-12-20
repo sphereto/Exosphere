@@ -26,8 +26,8 @@ pub use accounts::{platform_accounts, Accounts, MemoryAccounts};
 #[cfg(windows)]
 pub use firewall::NetshFirewall;
 pub use firewall::{
-    is_exosphere_rule, netsh_add, netsh_delete, netsh_show, platform_firewall, Firewall,
-    FirewallError, MemoryFirewall, UnsupportedFirewall,
+    is_exosphere_rule, netsh_add, netsh_add_panel, netsh_delete, netsh_show, platform_firewall,
+    Firewall, FirewallError, MemoryFirewall, UnsupportedFirewall, PANEL_RULE,
 };
 pub use keyfile::{create_or_load_key, is_sid, load_key};
 pub use launch::quote;
@@ -39,7 +39,9 @@ pub use pipe::Timed;
 #[cfg(windows)]
 pub use pipe::{connect_pipe, PipeServer};
 pub use processes::{Process, Spawned, Spawner};
-pub use service::{service_agent, service_dir, PANEL_SERVICE_NAME, PIPE_NAME, SERVICE_NAME};
+pub use service::{
+    service_agent, service_dir, tls_files, PANEL_SERVICE_NAME, PIPE_NAME, SERVICE_NAME,
+};
 pub use wire::{serve, Key, RemoteAgent};
 
 use std::path::PathBuf;

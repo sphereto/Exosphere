@@ -134,6 +134,11 @@ opens the browser, where you set up two-factor. A shortcut to the
 administrator page is left on the desktop. If Exosphere is already installed,
 run `exosphere-agent.exe uninstall` first.
 
+With `--advanced`, if the address users connect to lets other PCs in (not
+`127.0.0.1`), the wizard also asks whether to open that port in Windows
+Firewall and for an HTTPS certificate and key (`docs/HTTPS.md`). Quick setup
+asks neither: the panel stays on this PC until you choose otherwise.
+
 ## The panel as a service
 
 `exosphere-agent install-panel` installs the agent service and also makes the
@@ -150,8 +155,13 @@ exosphere-agent install-panel --data-root C:\Exosphere\servers ^
 ```
 
 `--state-dir` holds the panel's database and key, and is locked to `exo-panel`.
+Two optional settings: `--open-port N` opens that TCP port in Windows Firewall
+for the panel (one rule, `Exosphere-panel`, private and domain networks only),
+and `--tls-cert FILE --tls-key FILE` copies a certificate and key into
+`--state-dir` and starts the panel with HTTPS. If the firewall cannot be
+changed the install still completes and says so.
 `--data-root` and each `--grant` folder are opened to it too. Everything after
 `--` is the panel's own options. What the panel prints goes to `panel.log` in the
 agent's folder, up to 10 MiB, fresh each time the service starts.
-`exosphere-agent uninstall` removes both services
-and the account. `exosphere-setup` uses it.
+`exosphere-agent uninstall` removes both services,
+the account and the `Exosphere-panel` firewall rule. `exosphere-setup` uses it.
