@@ -20,6 +20,10 @@ pub trait Process: Send + Sync {
     fn kill(&self);
     /// `None` while it runs.
     fn exit_code(&self) -> Option<u32>;
+    /// The program's process id, where it has one.
+    fn pid(&self) -> Option<u32> {
+        None
+    }
 }
 
 pub struct Spawned {
@@ -162,6 +166,17 @@ impl Processes {
         {
             r.process.kill();
         }
+    }
+
+    /// The process id of the server's program while it runs.
+    pub(crate) fn pid(&self, id: &ServerId) -> Option<u32> {
+        let servers = lock(&self.servers);
+        let running = servers.get(id.as_str())?.running.as_ref()?;
+        running
+            .process
+            .exit_code()
+            .is_none()
+            .then(|| running.process.pid())?
     }
 
     pub(crate) fn input(&self, id: &ServerId, line: &str) -> Result<(), String> {

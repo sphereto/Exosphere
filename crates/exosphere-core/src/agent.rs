@@ -130,6 +130,11 @@ pub enum AgentCommand {
         server_id: ServerId,
         since: u64,
     },
+    /// How much CPU and memory the server's program and everything it started
+    /// use now. Answered with `Done` when there is no reading yet.
+    ReadStats {
+        server_id: ServerId,
+    },
     OpenFirewallPort {
         server_id: ServerId,
         port: u16,
@@ -225,7 +230,8 @@ impl AgentCommand {
             | AgentCommand::RemoveServerAccount { .. }
             | AgentCommand::PrepareFolder { .. }
             | AgentCommand::StopProcess { .. }
-            | AgentCommand::ReadConsole { .. } => Ok(()),
+            | AgentCommand::ReadConsole { .. }
+            | AgentCommand::ReadStats { .. } => Ok(()),
             AgentCommand::SendInput { line, .. } => {
                 if line.len() > policy.max_arg_len || line.contains(['\0', '\r', '\n']) {
                     return Err(ProtocolError::BadArg);

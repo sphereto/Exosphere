@@ -240,6 +240,18 @@ impl Registry {
             .collect()
     }
 
+    /// Every running server the agent service runs, which has no process id
+    /// here: its CPU and memory are asked of the agent.
+    pub fn remote_running(&self) -> Vec<String> {
+        let inner = self.lock();
+        inner
+            .map
+            .iter()
+            .filter(|(_, p)| matches!(p.state(), ProcState::Running { pid: 0 }))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     pub fn remove(&self, server: &str) -> Option<Arc<ManagedProcess>> {
         self.lock().map.remove(server)
     }

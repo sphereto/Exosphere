@@ -121,7 +121,14 @@ folder. With `--agent-service` the panel now does this for Start, Stop and the c
 The `--runtime` name must match the program the panel would run (`java` for
 Java servers). An agent installed before this needs uninstalling and installing
 again. After a panel restart, pressing Start on a server the agent still runs
-reconnects to it. Not yet: CPU and memory graphs for these servers.
+reconnects to it.
+
+CPU and memory graphs work for these servers too. The panel's account may not
+be allowed to read another account's processes, so every 10 seconds the panel
+asks the agent (`ReadStats`), which runs as the system and measures the
+server's program and everything it started. A server has no reading until the
+agent has seen it twice, so its graph starts about 10 to 20 seconds after Start.
+An agent installed before this needs uninstalling and installing again.
 
 ## Easy install
 

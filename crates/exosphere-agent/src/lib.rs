@@ -19,6 +19,7 @@ mod memory;
 mod pipe;
 mod processes;
 mod service;
+mod stats;
 mod wire;
 pub mod wizard;
 
@@ -42,6 +43,7 @@ pub use processes::{Process, Spawned, Spawner};
 pub use service::{
     service_agent, service_dir, tls_files, PANEL_SERVICE_NAME, PIPE_NAME, SERVICE_NAME,
 };
+pub use stats::{tree_usage, Sampler, Usage};
 pub use wire::{serve, Key, RemoteAgent};
 
 use std::path::PathBuf;
@@ -50,7 +52,7 @@ use exosphere_core::agent::{AgentCommand, ProtocolError};
 use thiserror::Error;
 
 /// What the agent did for a command that succeeded.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum AgentReply {
     Done,
     /// The server's folder exists. `acl_applied` says whether access was
@@ -66,6 +68,12 @@ pub enum AgentReply {
         next: u64,
         running: bool,
         exit: Option<u32>,
+    },
+    /// The answer to `ReadStats` when there is a reading: percent of one core
+    /// (200 is two busy cores) and bytes of memory.
+    Stats {
+        cpu: f32,
+        memory: u64,
     },
 }
 

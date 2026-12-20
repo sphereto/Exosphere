@@ -104,6 +104,7 @@ mod windows {
     /// A started program. Dropping it ends everything it started.
     pub struct Child {
         process: OwnedHandle,
+        pid: u32,
         tree: Isolation,
     }
 
@@ -117,6 +118,10 @@ mod windows {
     impl Process for Child {
         fn kill(&self) {
             self.stop();
+        }
+
+        fn pid(&self) -> Option<u32> {
+            Some(self.pid)
         }
 
         fn exit_code(&self) -> Option<u32> {
@@ -299,7 +304,11 @@ mod windows {
             });
             match tree {
                 Ok(tree) => Ok(Running {
-                    process: Arc::new(Child { process, tree }),
+                    process: Arc::new(Child {
+                        process,
+                        pid: made.dwProcessId,
+                        tree,
+                    }),
                     input,
                     output,
                 }),

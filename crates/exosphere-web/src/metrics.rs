@@ -11,11 +11,13 @@ use axum::extract::{Path, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use exosphere_agent::{tree_usage, AgentReply};
+use exosphere_core::agent::{AgentCommand, ServerId};
 use exosphere_core::perm::Permission;
 use exosphere_store::Server;
 use serde::Serialize;
 use serde_json::json;
-use sysinfo::{Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Disks, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::{
     ok, require_admin, require_session, server_err, with_auth, ApiError, AppState, Shared,
@@ -123,7 +125,7 @@ pub fn metrics_tick(shared: &Arc<Shared>, sampler: &mut Sampler) {
     let procs = sampler.system.processes();
     let mut seen = HashSet::new();
     for (server, root) in shared.registry.running() {
-        let Some(top) = procs.get(&Pid::from_u32(root)) else {
+        let Some(usage) = tree_usage(procs, root) else {
             continue;
         };
         seen.insert(root);
@@ -131,27 +133,43 @@ pub fn metrics_tick(shared: &Arc<Shared>, sampler: &mut Sampler) {
         if !sampler.seen.contains(&root) {
             continue;
         }
-        let (mut cpu, mut memory) = (0.0, 0);
-        for p in procs.values() {
-            // Linux lists threads too; a parent id can be reused by Windows.
-            if p.thread_kind().is_some() || p.start_time() < top.start_time() {
-                continue;
-            }
-            let mut at = Some(p.pid());
-            for _ in 0..32 {
-                match at {
-                    Some(id) if id.as_u32() == root => {
-                        cpu += p.cpu_usage();
-                        memory += p.memory();
-                        break;
-                    }
-                    Some(id) => at = procs.get(&id).and_then(|p| p.parent()),
-                    None => break,
-                }
-            }
-        }
         if shared.registry.get(&server).is_none() {
             continue; // deleted while we were reading
+        }
+        shared.metrics.record(
+            &server,
+            Sample {
+                t: now,
+                cpu: usage.cpu,
+                memory: usage.memory,
+                n: 1,
+            },
+        );
+    }
+    sampler.seen = seen;
+}
+
+/// Takes one reading of every server the agent service runs, by asking the
+/// agent: it runs as the system and can see what the panel's own account
+/// cannot. A server the agent has no reading for yet is left out.
+pub async fn remote_tick(shared: &Arc<Shared>) {
+    let Some(agent) = shared.registry.service.get().cloned() else {
+        return;
+    };
+    let now = (shared.now)();
+    for server in shared.registry.remote_running() {
+        let Ok(server_id) = ServerId::new(&server) else {
+            continue;
+        };
+        let agent = agent.clone();
+        let asked =
+            tokio::task::spawn_blocking(move || agent.send(&AgentCommand::ReadStats { server_id }))
+                .await;
+        let Ok(Ok(AgentReply::Stats { cpu, memory })) = asked else {
+            continue;
+        };
+        if shared.registry.get(&server).is_none() {
+            continue; // deleted while we were asking
         }
         shared.metrics.record(
             &server,
@@ -163,22 +181,28 @@ pub fn metrics_tick(shared: &Arc<Shared>, sampler: &mut Sampler) {
             },
         );
     }
-    sampler.seen = seen;
 }
 
 /// Samples for as long as the panel runs.
 pub async fn run_metrics(shared: Arc<Shared>) {
+    // Without this PC's own readings the agent's can still be had.
     let mut sampler = match Sampler::new() {
-        Ok(s) => s,
+        Ok(s) => Some(s),
         Err(e) => {
-            eprintln!("exosphere: metrics are off: {e}");
-            return;
+            eprintln!("exosphere: this PC's metrics are off: {e}");
+            None
         }
     };
+    if sampler.is_none() && shared.registry.service.get().is_none() {
+        return;
+    }
     let mut every = tokio::time::interval(Duration::from_secs(EVERY));
     loop {
         every.tick().await;
-        metrics_tick(&shared, &mut sampler);
+        if let Some(sampler) = sampler.as_mut() {
+            metrics_tick(&shared, sampler);
+        }
+        remote_tick(&shared).await;
     }
 }
 

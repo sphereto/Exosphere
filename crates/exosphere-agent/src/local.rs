@@ -4,13 +4,15 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use exosphere_core::agent::{AgentCommand, AgentPolicy, ServerId};
 
 use crate::accounts::Accounts;
 use crate::firewall::{platform_firewall, Firewall, FirewallError};
 use crate::processes::{Processes, Spawner};
+use crate::stats::Sampler;
 use crate::{AgentError, AgentLink, AgentReply};
 
 /// Validates every command against the agent's policy, then carries out the
@@ -22,6 +24,9 @@ pub struct LocalAgent {
     firewall: Arc<dyn Firewall>,
     accounts: Option<Arc<dyn Accounts>>,
     processes: Option<Processes>,
+    /// Made when the first reading is asked for.
+    sampler: Mutex<Option<Sampler>>,
+    stats_every: Duration,
 }
 
 impl LocalAgent {
@@ -43,7 +48,17 @@ impl LocalAgent {
             firewall,
             accounts: None,
             processes: None,
+            sampler: Mutex::new(None),
+            stats_every: Duration::from_secs(2),
         }
+    }
+
+    /// How often the system's process list is read again for `ReadStats`.
+    /// The default is two seconds, so servers asked about in one round share a
+    /// reading; tests use `Duration::ZERO`.
+    pub fn with_stats_interval(mut self, every: Duration) -> Self {
+        self.stats_every = every;
+        self
     }
 
     /// No accounts are managed unless a backend is given here, so nothing
@@ -177,6 +192,25 @@ impl AgentLink for LocalAgent {
                     next,
                     running,
                     exit,
+                })
+            }
+            AgentCommand::ReadStats { server_id } => {
+                let processes = self.processes("the server is not running")?;
+                let Some(pid) = processes.pid(server_id) else {
+                    return Ok(AgentReply::Done);
+                };
+                let mut sampler = self.sampler.lock().unwrap_or_else(|e| e.into_inner());
+                if sampler.is_none() {
+                    *sampler = Some(Sampler::new(self.stats_every).map_err(|_| {
+                        AgentError::Unsupported("this PC cannot say how busy a program is")
+                    })?);
+                }
+                Ok(match sampler.as_mut().and_then(|s| s.usage(pid)) {
+                    Some(u) => AgentReply::Stats {
+                        cpu: u.cpu,
+                        memory: u.memory,
+                    },
+                    None => AgentReply::Done,
                 })
             }
             AgentCommand::OpenFirewallPort {

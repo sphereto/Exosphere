@@ -34,7 +34,7 @@ mod settings;
 mod startup;
 pub mod tls;
 mod ui;
-pub use metrics::{metrics_tick, run_metrics, Sampler};
+pub use metrics::{metrics_tick, remote_tick, run_metrics, Sampler};
 
 pub use runtime::RuntimeConfig;
 pub use schedule_runner::{run_schedules, schedule_tick};

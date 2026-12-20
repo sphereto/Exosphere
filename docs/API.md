@@ -455,6 +455,10 @@ sampled in the last 30 seconds. `limits` holds `cpu_cores` and `memory_mib`.
 
 `GET /api/servers/{id}/metrics/export` returns the same history as CSV.
 
+For a server the agent service runs (`--agent-service`) the readings come
+from the agent instead, in the same units, and a server only gets its first
+sample once the agent has looked at it twice.
+
 Samples are taken every 10 seconds, kept in full for one hour and as
 one-minute averages up to 24 hours. They are held in memory only and are lost
 when the panel stops.
