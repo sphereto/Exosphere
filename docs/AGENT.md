@@ -130,6 +130,22 @@ server's program and everything it started. A server has no reading until the
 agent has seen it twice, so its graph starts about 10 to 20 seconds after Start.
 An agent installed before this needs uninstalling and installing again.
 
+**Stopping the panel service.** Stop (or a PC shutdown) asks the panel to stop
+by itself: the host starts the panel with `--stop-on-stdin` and writes `stop`
+to its standard input. The panel then takes no new connections, answers the
+requests under way (a browser tab left on the console can hold this up), closes
+its database and exits. It gets 10 seconds to drain and the host waits up to 25
+seconds in all before ending it as before; Windows is told the service is
+stopping meanwhile. `panel.log` says which happened: "the panel stopped by
+itself" or "the panel did not stop in time; ended it". The panel also stops if
+the host goes away, which closes that input.
+
+**Stopping the agent service ends the servers it runs, at once.** They live in
+the agent's job, and closing it ends every program in it, with no stop command
+first. Stop servers from the panel before stopping, restarting or reinstalling
+the agent, and before shutting the PC down. Stopping the panel does not touch
+them.
+
 ## Easy install
 
 `exosphere-setup.exe` does the install above for you. Run it as administrator

@@ -12,6 +12,9 @@
 //!
 //! `--data-dir` turns on running servers: each gets a folder there. INTERIM:
 //! servers then run under the panel's own account (see docs/AGENT.md).
+//! `--stop-on-stdin` is how the panel service asks for a stop (see
+//! docs/AGENT.md): a line `stop` on standard input, or standard input closing,
+//! ends the panel cleanly. Without it, only Ctrl+C does.
 //! `--utc-offset` is the time zone schedules are written in (default UTC;
 //! `+08:00` for Manila). It is fixed: change it when the clocks change.
 //! Backups go to `--backups-dir`, default a `backups` folder next to
@@ -36,9 +39,13 @@ use exosphere_core::limits::HostBudget;
 use exosphere_store::{load_or_create_key, Auth, AuthConfig, Store};
 use exosphere_web::{admin_router, public_router, shared, RuntimeConfig, WebConfig};
 
+/// How long requests under way get to finish once a stop is asked for.
+const DRAIN: std::time::Duration = std::time::Duration::from_secs(10);
+
 struct Args {
     tls: Option<(PathBuf, PathBuf)>,
     agent_service: bool,
+    stop_on_stdin: bool,
     db: PathBuf,
     key: PathBuf,
     public: SocketAddr,
@@ -48,6 +55,7 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut agent_service = false;
+    let mut stop_on_stdin = false;
     let (mut tls_cert, mut tls_key) = (None, None);
     let mut db = None;
     let mut key = None;
@@ -67,6 +75,7 @@ fn parse_args() -> Result<Args, String> {
             "--admin" => admin = value()?.parse().map_err(|_| "bad --admin address")?,
             "--host" => cfg.public_hosts.push(value()?),
             "--agent-service" => agent_service = true,
+            "--stop-on-stdin" => stop_on_stdin = true,
             "--tls-cert" => tls_cert = Some(PathBuf::from(value()?)),
             "--tls-key" => tls_key = Some(PathBuf::from(value()?)),
             "--secure-cookies" => cfg.secure_cookies = true,
@@ -141,6 +150,7 @@ fn parse_args() -> Result<Args, String> {
     Ok(Args {
         tls,
         agent_service,
+        stop_on_stdin,
         db,
         key,
         public,
@@ -227,18 +237,43 @@ async fn run() -> Result<(), String> {
         tokio::spawn(exosphere_web::run_schedules(shared.clone()));
         tokio::spawn(exosphere_web::run_metrics(shared.clone()));
     }
+    // Asked to stop by Ctrl+C or, when the service host runs the panel, by a
+    // line `stop` on standard input (or the host going away, which closes it).
+    let (stop_tx, stop) = tokio::sync::watch::channel(false);
+    {
+        let stop_tx = stop_tx.clone();
+        tokio::spawn(async move {
+            let _ = tokio::signal::ctrl_c().await;
+            let _ = stop_tx.send(true);
+        });
+    }
+    if args.stop_on_stdin {
+        // A thread of its own: a read that never returns must not keep the
+        // program from exiting.
+        let stop_tx = stop_tx.clone();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::stdin().lock().lines() {
+                if line.map_or(true, |l| l.trim() == "stop") {
+                    break;
+                }
+            }
+            let _ = stop_tx.send(true);
+        });
+    }
     let public_app = public_router(shared.clone());
     if let Some(c) = &certificate {
         tokio::spawn(c.clone().watch(std::time::Duration::from_secs(300)));
     }
     let serve_public = async {
         match certificate {
-            Some(c) => exosphere_web::tls::serve(public, public_app, c).await,
+            Some(c) => exosphere_web::tls::serve_until(public, public_app, c, stop.clone()).await,
             None => {
                 axum::serve(
                     public,
                     public_app.into_make_service_with_connect_info::<SocketAddr>(),
                 )
+                .with_graceful_shutdown(exosphere_web::stopped(stop.clone()))
                 .await
             }
         }
@@ -246,13 +281,35 @@ async fn run() -> Result<(), String> {
     };
     let admin_app =
         admin_router(shared, args.admin).into_make_service_with_connect_info::<SocketAddr>();
-    let stop = async {
-        let _ = tokio::signal::ctrl_c().await;
-        eprintln!("shutting down");
+    let serve_admin = async {
+        let begin = {
+            let stop = stop.clone();
+            async move {
+                exosphere_web::stopped(stop).await;
+                eprintln!("shutting down");
+            }
+        };
+        axum::serve(admin, admin_app)
+            .with_graceful_shutdown(begin)
+            .await
+            .map_err(|e| e.to_string())
+    };
+    // After a stop is asked for, requests under way get DRAIN to finish.
+    let out_of_time = async {
+        exosphere_web::stopped(stop.clone()).await;
+        tokio::time::sleep(DRAIN).await;
+        eprintln!(
+            "some connections were still open after {} seconds; closing them",
+            DRAIN.as_secs()
+        );
     };
     tokio::select! {
-        r = serve_public => r,
-        r = axum::serve(admin, admin_app) => r.map_err(|e| e.to_string()),
-        _ = stop => Ok(()),
+        r = async { tokio::try_join!(serve_public, serve_admin).map(|_| ()) } => {
+            if r.is_ok() {
+                eprintln!("stopped");
+            }
+            r
+        }
+        () = out_of_time => Ok(()),
     }
 }

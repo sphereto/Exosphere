@@ -105,32 +105,64 @@ impl Certificate {
     }
 }
 
-/// Serves `app` over HTTPS on `listener`.
+/// Serves `app` over HTTPS on `listener`, for as long as the program runs.
 pub async fn serve(
     listener: TcpListener,
     app: Router,
     certificate: Arc<Certificate>,
 ) -> std::io::Result<()> {
+    // Kept open: a sender that goes away would read as a stop.
+    let (_never, stop) = tokio::sync::watch::channel(false);
+    serve_until(listener, app, certificate, stop).await
+}
+
+/// Serves `app` over HTTPS on `listener` until `stop` turns true. It then takes
+/// no new connections and returns once the ones under way are finished: a
+/// request in progress is answered, an idle connection is closed. The caller
+/// decides how long to wait for that.
+pub async fn serve_until(
+    listener: TcpListener,
+    app: Router,
+    certificate: Arc<Certificate>,
+    stop: tokio::sync::watch::Receiver<bool>,
+) -> std::io::Result<()> {
     let mut make = app.into_make_service_with_connect_info::<SocketAddr>();
+    let mut connections = tokio::task::JoinSet::new();
     loop {
-        let Ok((tcp, peer)) = listener.accept().await else {
+        while connections.try_join_next().is_some() {}
+        let accepted = tokio::select! {
+            () = crate::stopped(stop.clone()) => break,
+            accepted = listener.accept() => accepted,
+        };
+        let Ok((tcp, peer)) = accepted else {
             // Out of file handles and the like: wait rather than spin.
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         };
         let acceptor = TlsAcceptor::from(certificate.current());
         let Ok(service) = make.call(peer).await;
-        tokio::spawn(async move {
+        let stop = stop.clone();
+        connections.spawn(async move {
             let handshake = tokio::time::timeout(Duration::from_secs(10), acceptor.accept(tcp));
             let Ok(Ok(stream)) = handshake.await else {
                 return;
             };
-            let _ = Builder::new(TokioExecutor::new())
-                .serve_connection_with_upgrades(
-                    TokioIo::new(stream),
-                    TowerToHyperService::new(service),
-                )
-                .await;
+            let builder = Builder::new(TokioExecutor::new());
+            let connection = builder.serve_connection_with_upgrades(
+                TokioIo::new(stream),
+                TowerToHyperService::new(service),
+            );
+            tokio::pin!(connection);
+            tokio::select! {
+                _ = connection.as_mut() => {}
+                () = crate::stopped(stop) => {
+                    connection.as_mut().graceful_shutdown();
+                    let _ = connection.await;
+                }
+            }
         });
     }
+    drop(listener); // refuse new connections from here on
+    while connections.join_next().await.is_some() {}
+    Ok(())
 }

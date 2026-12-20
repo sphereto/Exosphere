@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `exosphere-setup` now installs the panel as a Windows service (under its own account) instead of a start file.
 
 ### Added
+- Stopping the panel service (or shutting the PC down) now asks the panel to stop by itself instead of ending it: `exosphere-panel --stop-on-stdin` stops on a line `stop` on its standard input, or when that input closes. It takes no new connections, lets requests and backups under way finish (10 seconds for connections, 25 in all before the host ends it), and closes its database. `panel.log` records which happened. Without the option the panel behaves as before.
 - CPU and memory graphs for servers run by the agent service. The panel asks the agent for each server's reading (`ReadStats`) every 10 seconds, since its own account may not be allowed to read another account's processes. An agent installed before this needs uninstalling and installing again.
 - With `--agent-service`, deleting a server now removes the Windows account the agent made for it. If that fails the server is still deleted and the answer carries a `warning` with the command to finish by hand. The folder is still left in place.
 - `exosphere-setup --advanced` asks, when the address lets other PCs in, whether to open the panel's port in Windows Firewall and for an HTTPS certificate and key. Quick setup is unchanged.

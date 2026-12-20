@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use axum::routing::get;
 use axum::Router;
-use exosphere_web::tls::{serve, Certificate};
+use exosphere_web::tls::{serve, serve_until, Certificate};
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -20,11 +20,11 @@ fn make(cert: &Path, key: &Path) -> CertificateDer<'static> {
     made.cert.der().clone()
 }
 
-/// Asks for `/` over HTTPS, trusting only `trusted`. The reply text, or why not.
-async fn fetch(
+/// An HTTPS connection that trusts only `trusted`.
+async fn connect(
     address: std::net::SocketAddr,
     trusted: &CertificateDer<'static>,
-) -> Result<String, String> {
+) -> Result<tokio_rustls::client::TlsStream<TcpStream>, String> {
     let mut roots = RootCertStore::empty();
     roots.add(trusted.clone()).unwrap();
     #[allow(deprecated)]
@@ -38,10 +38,18 @@ async fn fetch(
         .await
         .map_err(|e| e.to_string())?;
     let name = ServerName::try_from("localhost").unwrap();
-    let mut tls = TlsConnector::from(Arc::new(config))
+    TlsConnector::from(Arc::new(config))
         .connect(name, tcp)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
+
+/// Asks for `/` over HTTPS, trusting only `trusted`. The reply text, or why not.
+async fn fetch(
+    address: std::net::SocketAddr,
+    trusted: &CertificateDer<'static>,
+) -> Result<String, String> {
+    let mut tls = connect(address, trusted).await?;
     let ask = "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
     tls.write_all(ask.as_bytes())
         .await
@@ -113,4 +121,56 @@ fn a_missing_or_mismatched_pair_is_refused_at_the_start() {
         Certificate::new(a, d).is_err(),
         "a key from another certificate"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_lets_a_request_under_way_finish_and_closes_the_idle() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cert, key) = (dir.path().join("c.pem"), dir.path().join("k.pem"));
+    let trusted = make(&cert, &key);
+    let certificate = Certificate::new(cert, key).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Router::new().route(
+        "/slow",
+        get(|| async {
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            "finished"
+        }),
+    );
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let server = tokio::spawn(serve_until(listener, app, certificate, stopped));
+
+    // One connection sits idle after a request; another is in the middle of one.
+    let mut idle = connect(address, &trusted).await.unwrap();
+    idle.write_all(b"GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1200)).await; // the idle one was answered
+    let mut sent = [0; 4096];
+    assert!(idle.read(&mut sent).await.unwrap() > 0);
+
+    let mut slow = connect(address, &trusted).await.unwrap();
+    slow.write_all(b"GET /slow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await; // now it is under way
+    stop.send(true).unwrap();
+
+    let mut reply = String::new();
+    slow.read_to_string(&mut reply).await.unwrap();
+    assert!(
+        reply.starts_with("HTTP/1.1 200") && reply.ends_with("finished"),
+        "{reply}"
+    );
+    // The idle connection is closed, and the server is done.
+    let mut rest = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(3), idle.read_to_end(&mut rest)).await;
+    tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .expect("the server returned")
+        .unwrap()
+        .unwrap();
+    // And it takes no new connections.
+    assert!(fetch(address, &trusted).await.is_err());
 }

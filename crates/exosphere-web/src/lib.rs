@@ -36,6 +36,14 @@ pub mod tls;
 mod ui;
 pub use metrics::{metrics_tick, remote_tick, run_metrics, Sampler};
 
+/// Completes once `stop` has turned true. If its sender is gone without that,
+/// it never completes: nothing asked the program to stop.
+pub async fn stopped(mut stop: tokio::sync::watch::Receiver<bool>) {
+    if stop.wait_for(|s| *s).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
 pub use runtime::RuntimeConfig;
 pub use schedule_runner::{run_schedules, schedule_tick};
 pub use schedules::parse_utc_offset;

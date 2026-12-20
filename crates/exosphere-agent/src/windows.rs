@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use exosphere_agent::{
     create_or_load_key, is_sid, launch, platform_accounts, service_agent, service_dir, tls_files,
@@ -350,9 +350,14 @@ fn install_panel(args: &[String]) -> Result {
     Ok(())
 }
 
+/// How long the panel gets to stop by itself before it is ended. Windows is told
+/// to wait a little longer than this (see `STOP_WAIT`).
+const PANEL_GRACE: Duration = Duration::from_secs(25);
+const STOP_WAIT: Duration = Duration::from_secs(30);
+
 /// Keeps the panel running as its own account until told to stop, and keeps
-/// what it prints in `panel.log`.
-fn host_panel(args: &[String], stopped: mpsc::Receiver<()>) -> Result {
+/// what it prints in `panel.log`. `stopping` is called when the stop begins.
+fn host_panel(args: &[String], stopped: mpsc::Receiver<()>, stopping: &dyn Fn()) -> Result {
     let split = args
         .iter()
         .position(|a| a == "--")
@@ -369,7 +374,9 @@ fn host_panel(args: &[String], stopped: mpsc::Receiver<()>) -> Result {
         exe.ok_or("--panel is required")?,
         dir.ok_or("--dir is required")?,
     );
-    let panel_args: Vec<&str> = args[split + 1..].iter().map(String::as_str).collect();
+    // `--stop-on-stdin` is how this host asks the panel to stop cleanly.
+    let mut panel_args: Vec<&str> = args[split + 1..].iter().map(String::as_str).collect();
+    panel_args.push("--stop-on-stdin");
     let accounts = platform_accounts(None).ok_or("no accounts here")?;
     let limits = ServerLimits {
         memory_mib: 2048,
@@ -403,7 +410,7 @@ fn host_panel(args: &[String], stopped: mpsc::Receiver<()>) -> Result {
             .map_err(|e| e.to_string())
         }) {
             Ok(Running {
-                input,
+                mut input,
                 mut output,
                 process,
             }) => {
@@ -420,6 +427,21 @@ fn host_panel(args: &[String], stopped: mpsc::Receiver<()>) -> Result {
                 });
                 loop {
                     if stopped.try_recv().is_ok() {
+                        stopping();
+                        // Ask first: it finishes the requests and backups under
+                        // way and closes its database. Only one that does not
+                        // stop in time is ended.
+                        let asked = writeln!(input, "stop").and_then(|()| input.flush()).is_ok();
+                        let until = Instant::now() + PANEL_GRACE;
+                        while asked && process.exit_code().is_none() && Instant::now() < until {
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        match process.exit_code() {
+                            Some(code) => {
+                                note(&format!("the panel stopped by itself (exit code {code})"))
+                            }
+                            None => note("the panel did not stop in time; ended it"),
+                        }
                         process.stop();
                         return Ok(());
                     }
@@ -614,23 +636,36 @@ fn serve() -> Result {
         SERVICE_NAME
     };
     let handle = service_control_handler::register(name, move |control| match control {
-        ServiceControl::Stop => {
+        // Shutdown: the PC is going down, and a service that does not ask for
+        // this is simply ended.
+        ServiceControl::Stop | ServiceControl::Shutdown => {
             let _ = stop.send(());
             ServiceControlHandlerResult::NoError
         }
         ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
         _ => ServiceControlHandlerResult::NotImplemented,
     })?;
-    let report = |state, code| {
+    let status = |state: ServiceState, code: u32, hint: Duration| {
+        let running = matches!(state, ServiceState::Running);
         handle.set_service_status(ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,
             current_state: state,
-            controls_accepted: ServiceControlAccept::STOP,
+            controls_accepted: if running {
+                ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN
+            } else {
+                ServiceControlAccept::empty()
+            },
             exit_code: ServiceExitCode::Win32(code),
-            checkpoint: 0,
-            wait_hint: Duration::default(),
+            checkpoint: u32::from(!running && !hint.is_zero()),
+            wait_hint: hint,
             process_id: None,
         })
+    };
+    let report = |state, code| status(state, code, Duration::default());
+    // Windows may end a service that stays silent for long; this says it is
+    // stopping and how long that may take.
+    let stopping = || {
+        let _ = status(ServiceState::StopPending, 0, STOP_WAIT);
     };
     let ready = || -> Result<_> {
         let args: Vec<String> = std::env::args().skip(2).collect();
@@ -657,7 +692,7 @@ fn serve() -> Result {
     if panel_mode {
         report(ServiceState::Running, 0)?;
         let args: Vec<String> = std::env::args().skip(2).collect();
-        let result = host_panel(&args, stopped);
+        let result = host_panel(&args, stopped, &stopping);
         report(ServiceState::Stopped, u32::from(result.is_err()))?;
         return result;
     }

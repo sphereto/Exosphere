@@ -132,6 +132,10 @@ jobs:
             & $agent uninstall
           }
           if (Get-NetFirewallRule -DisplayName 'Exosphere-panel' -ErrorAction SilentlyContinue) { throw 'uninstall left the firewall rule behind' }
+          # Stopping the service asked the panel to stop; it was not just ended.
+          $log = Get-Content "$env:ProgramData\Exosphere\panel.log" -Raw
+          Write-Host $log
+          if ($log -notmatch 'the panel stopped by itself') { throw 'the panel did not stop by itself when the service was stopped' }
       - name: A server account cannot read another server's files
         if: runner.os == 'Windows'
         shell: pwsh
