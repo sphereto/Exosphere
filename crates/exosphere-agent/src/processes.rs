@@ -231,6 +231,15 @@ impl Processes {
         }
     }
 
+    /// Whether the server's program is running now.
+    pub(crate) fn is_running(&self, id: &ServerId) -> bool {
+        let servers = lock(&self.servers);
+        servers
+            .get(id.as_str())
+            .and_then(|s| s.running.as_ref())
+            .is_some_and(|r| r.process.exit_code().is_none())
+    }
+
     /// The process id of the server's program while it runs.
     pub(crate) fn pid(&self, id: &ServerId) -> Option<u32> {
         let servers = lock(&self.servers);

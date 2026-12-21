@@ -343,7 +343,7 @@ fn build(st: AppState) -> Router {
         .route("/api/password/reset", post(account_mail::password_reset));
     if st.door == Door::Admin {
         r = r
-            .route("/api/setup", post(setup))
+            .route("/api/setup", post(setup).get(setup_status))
             .route("/api/admin/host", get(metrics::host))
             .route(
                 "/api/admin/users",
@@ -1002,6 +1002,22 @@ struct PasswordOnly {
 }
 
 /// First-run setup: creates the host administrator while none exists.
+/// What a first-run page needs to know: whether the administrator still has to
+/// be created, and whether this panel can run servers at all.
+async fn setup_status(State(st): State<AppState>) -> Result<Response, ApiError> {
+    let has_admin = with_auth(&st, |a, _| a.store().has_admin())
+        .await?
+        .map_err(store_err)?;
+    let cfg = &st.shared.cfg;
+    Ok(ok(
+        StatusCode::OK,
+        json!({
+            "needed": !has_admin,
+            "can_run_servers": cfg.runtime.is_some() && cfg.budget.is_some(),
+        }),
+    ))
+}
+
 async fn setup(State(st): State<AppState>, body: Bytes) -> Result<Response, ApiError> {
     let b: NewUserBody = parse(&body)?;
     if let Some(e) = too_long(&b.username, &b.password) {
@@ -1412,12 +1428,26 @@ async fn admin_server_limits(
     Ok(ok(StatusCode::OK, json!({ "status": "ok" })))
 }
 
+#[derive(Deserialize, Default)]
+struct DeleteServerBody {
+    /// Also delete the server's folder. Off unless asked: the files are the
+    /// world and everything else the server made.
+    #[serde(default)]
+    delete_files: bool,
+}
+
 async fn admin_server_delete(
     State(st): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
+    body: Bytes,
 ) -> Result<Response, ApiError> {
     let me = require_admin(&st, &headers, true).await?.user.id;
+    let options: DeleteServerBody = if body.is_empty() {
+        DeleteServerBody::default()
+    } else {
+        parse(&body)?
+    };
     // Close the server's firewall rules first. If one cannot be closed the
     // server stays, so no rule is left open for a server that is gone.
     network::close_all(&st, me, &id).await?;
@@ -1428,8 +1458,7 @@ async fn admin_server_delete(
     .await?
     .map_err(server_err)?;
     st.shared.sched.changed();
-    // A deleted server must not keep running. Its folder is left in place:
-    // removing folders is a later agent command.
+    // A deleted server must not keep running. Its folder stays unless asked.
     if let Some(p) = st.shared.registry.remove(&id) {
         if p.is_running() {
             p.kill().await;
@@ -1438,14 +1467,64 @@ async fn admin_server_delete(
     // When the agent service runs the servers, each one has an account of its
     // own. The record is gone by now, so a failure here cannot undo the delete:
     // it is reported, for the administrator to finish by hand.
-    let mut body = json!({ "status": "deleted" });
+    let mut warnings = Vec::new();
     if let Some(why) = remove_account(&st, &id).await {
+        warnings.push(why);
+    }
+    // After the account, which ends anything of the server's still running.
+    let mut files_deleted = false;
+    if options.delete_files {
+        match remove_files(&st, &id).await {
+            Ok(done) => files_deleted = done,
+            Err(why) => warnings.push(why),
+        }
+    }
+    let mut body = json!({ "status": "deleted", "files_deleted": files_deleted });
+    if !warnings.is_empty() {
+        let why = warnings.join(" ");
         eprintln!("exosphere: {why}");
         body["warning"] = json!(why);
     }
     // A later server with this id must not inherit the history.
     st.shared.metrics.forget(&id);
     Ok(ok(StatusCode::OK, body))
+}
+
+/// Deletes the server's folder: through the agent service when it runs the
+/// servers (it can reach files the panel's account may not), otherwise here.
+/// `Ok(false)` when there is no folder to delete because no runtime is set up.
+async fn remove_files(st: &AppState, id: &str) -> Result<bool, String> {
+    let Some(runtime) = &st.shared.cfg.runtime else {
+        return Ok(false);
+    };
+    let Ok(server_id) = ServerId::new(id) else {
+        return Ok(false); // an id the agent would not accept never had a folder
+    };
+    let dir = runtime.data_root.join(id);
+    let outcome = if let Some(agent) = st.shared.registry.service.get().cloned() {
+        tokio::task::spawn_blocking(move || {
+            agent
+                .send(&AgentCommand::RemoveServerFolder { server_id })
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+        .await
+    } else {
+        let dir = dir.clone();
+        tokio::task::spawn_blocking(move || {
+            exosphere_agent::remove_tree(&dir).map_err(|e| e.to_string())
+        })
+        .await
+    };
+    let why = match outcome {
+        Ok(Ok(())) => return Ok(true),
+        Ok(Err(why)) => why,
+        Err(e) => e.to_string(),
+    };
+    Err(format!(
+        "the server was deleted, but its folder {} could not be deleted ({why}); delete it yourself.",
+        dir.display()
+    ))
 }
 
 /// Removes the account the agent service made for the server, if the service

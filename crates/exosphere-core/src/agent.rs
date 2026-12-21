@@ -135,6 +135,11 @@ pub enum AgentCommand {
         server_id: ServerId,
         since: u64,
     },
+    /// Deletes the server's folder and everything in it. Refused while the
+    /// server runs. A folder that is already gone is not an error.
+    RemoveServerFolder {
+        server_id: ServerId,
+    },
     /// How much CPU and memory the server's program and everything it started
     /// use now. Answered with `Done` when there is no reading yet.
     ReadStats {
@@ -236,6 +241,7 @@ impl AgentCommand {
             | AgentCommand::PrepareFolder { .. }
             | AgentCommand::StopProcess { .. }
             | AgentCommand::ReadConsole { .. }
+            | AgentCommand::RemoveServerFolder { .. }
             | AgentCommand::ReadStats { .. } => Ok(()),
             AgentCommand::SendInput { line, .. } => {
                 if line.len() > policy.max_arg_len || line.contains(['\0', '\r', '\n']) {

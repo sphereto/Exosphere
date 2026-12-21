@@ -425,6 +425,15 @@ impl Store {
 
     /// First-run setup: creates the host administrator, but only while no
     /// administrator exists, so it cannot be used later to add one.
+    /// Whether a host administrator exists, which is when setup is done.
+    pub fn has_admin(&self) -> Result<bool, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE is_admin = 1)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn bootstrap_admin(
         &mut self,
         username: &str,

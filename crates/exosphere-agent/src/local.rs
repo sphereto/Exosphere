@@ -17,6 +17,24 @@ use crate::{AgentError, AgentLink, AgentReply};
 
 /// Validates every command against the agent's policy, then carries out the
 /// ones that are implemented. The only paths it ever touches are
+/// Deletes a folder and everything in it. A link inside it is removed, never
+/// followed. A folder that is already gone is fine. Windows can hold a file
+/// open for a moment after its program ends, so it tries a few times.
+pub fn remove_tree(path: &std::path::Path) -> std::io::Result<()> {
+    let mut last = None;
+    for attempt in 0..8 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        match fs::remove_dir_all(path) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.expect("at least one attempt was made"))
+}
+
 /// `data_root/<server id>`, built from a validated [`ServerId`].
 pub struct LocalAgent {
     policy: AgentPolicy,
@@ -210,6 +228,22 @@ impl AgentLink for LocalAgent {
                     running,
                     exit,
                 })
+            }
+            AgentCommand::RemoveServerFolder { server_id } => {
+                if self
+                    .processes
+                    .as_ref()
+                    .is_some_and(|p| p.is_running(server_id))
+                {
+                    return Err(AgentError::Failed("the server is still running".into()));
+                }
+                // The id is validated, so this is one folder under the root. If
+                // it is a link, the link goes and not what it points to.
+                let dir = self.data_root.join(server_id.as_str());
+                remove_tree(&dir).map_err(|e| {
+                    AgentError::Failed(format!("cannot delete {}: {e}", dir.display()))
+                })?;
+                Ok(AgentReply::Done)
             }
             AgentCommand::ReadStats { server_id } => {
                 let processes = self.processes("the server is not running")?;

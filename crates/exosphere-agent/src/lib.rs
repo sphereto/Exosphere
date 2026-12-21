@@ -34,7 +34,7 @@ pub use keyfile::{create_or_load_key, is_sid, load_key};
 pub use launch::quote;
 #[cfg(windows)]
 pub use launch::{launch, AccountSpawner, Child, Running};
-pub use local::LocalAgent;
+pub use local::{remove_tree, LocalAgent};
 pub use memory::MemoryAgent;
 pub use pipe::Timed;
 #[cfg(windows)]

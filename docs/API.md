@@ -47,6 +47,7 @@ exosphere-panel --db C:\exo\panel.db [--public ADDR] [--admin ADDR]
 | `POST /api/logout` | session + CSRF | |
 | `POST /api/password` `{old, new}` | session + CSRF | signs out other devices |
 | `POST /api/setup` `{username, password}` | admin door | creates the host administrator, only while none exists |
+| `GET /api/setup` | admin door | `{needed, can_run_servers}`: `needed` is true until the administrator exists, which is what a first-run page asks; `can_run_servers` is false for a panel started without `--data-dir` or a budget |
 | `GET /api/admin/users` | admin session | list |
 | `POST /api/admin/users` `{username, password, email?}` | admin session + CSRF | creates an ordinary user (never an admin) |
 | `POST /api/admin/users/{id}/email` `{email}` | admin session + CSRF | sets the address, or clears it with `null`; `409` if another account uses it |
@@ -76,7 +77,7 @@ no access to a server gets `404`, never `403`, so server ids cannot be probed.
 | `POST /api/admin/servers` `{id, name, kind, memory_mib, cpu_cores, disk_gib, owner?}` | admin door | `kind` is `java`, `bedrock` or `custom`; checked against the host budget |
 | `POST /api/admin/servers/{id}/owner` `{username}` | admin door | the previous owner loses all access |
 | `POST /api/admin/servers/{id}/limits` `{memory_mib, cpu_cores, disk_gib}` | admin door | |
-| `POST /api/admin/servers/{id}/delete` | admin door | closes the server's firewall rules first (refused if one cannot be closed); with `--agent-service`, then removes its Windows account. If that fails the server is still deleted and the answer carries a `warning` saying how to remove the account by hand. The folder is left in place |
+| `POST /api/admin/servers/{id}/delete` `{delete_files?}` | admin door | `delete_files` (default false) also deletes the server's folder, which is its world and everything else it made; the backups are kept either way. A body that is not JSON of that shape is refused and nothing is deleted. The answer has `files_deleted`. Closes the server's firewall rules first (refused if one cannot be closed); with `--agent-service`, then removes its Windows account. If that fails the server is still deleted and the answer carries a `warning` saying how to remove the account by hand. Without `delete_files` the folder is left in place |
 
 Four permissions let a user run code as the server's limited account:
 `console.send`, `files.write`, `schedules.manage` and `startup.write`. Granting

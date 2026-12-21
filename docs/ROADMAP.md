@@ -2,10 +2,13 @@
 
 What is left, in the order it is planned. Nothing here is a promise of a date.
 
-1. **Agent service.** Written: protocol, pipe, key file, service and
-   the `--agent-service` panel option. Needs trying on a real PC.
-2. **Start servers under their own accounts**, with Job Object limits. The
-   launch itself is written and tested in CI; the panel does not use it yet.
+1. **Agent service.** Written: protocol, pipe, key file, service, the
+   `--agent-service` panel option, graceful stop of the panel and of the
+   servers it runs, and deleting a server's account and, if asked, its files.
+   Tested in CI only: it needs trying on a real PC.
+2. **Start servers under their own accounts**, with Job Object limits. Written
+   and used by the panel with `--agent-service`, including CPU and memory
+   graphs (saved across restarts). Needs trying on a real PC.
 3. **HTTPS** and safe access from the internet. Written: HTTPS from a
    certificate you provide (`docs/HTTPS.md`), a firewall rule for the panel
    port, and the advanced wizard asking for both. Not yet: getting

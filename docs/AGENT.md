@@ -88,8 +88,10 @@ random and never stored. Windows only, through Windows PowerShell, and only for 
 backend with `with_accounts`.
 
 With `--agent-service` the agent makes a server's account when the server first
-starts, and the panel asks the agent to remove it when the server is deleted
-(the folder stays). A removal that fails does not undo the delete: the answer
+starts, and the panel asks the agent to remove it when the server is deleted.
+The folder stays unless the delete asked for the files to go too
+(`RemoveServerFolder`: refused while the server runs; a link inside the folder
+is removed, never followed). A removal that fails does not undo the delete: the answer
 says so and how to finish by hand (`net user exo-<id> /delete`).
 
 ## Installing the service

@@ -445,3 +445,60 @@ async fn without_the_service_no_account_is_touched_on_delete() {
     admin.post_csrf("/api/admin/servers/survival/delete", json!({}));
     assert!(!agent.sent().contains(&remove_account("survival")));
 }
+
+fn remove_folder(server: &str) -> AgentCommand {
+    AgentCommand::RemoveServerFolder {
+        server_id: ServerId::new(server).unwrap(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_deletes_the_folder_only_when_asked_to() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (w, agent) = service_world(tmp.path());
+    let mut admin = with_server(&w);
+    // The default keeps the files.
+    let r = admin.post_csrf("/api/admin/servers/survival/delete", json!({}));
+    assert_eq!(r.body["files_deleted"], false);
+    assert!(!agent.sent().contains(&remove_folder("survival")));
+    // Asked to, the agent is told, after the account.
+    new_server(&mut admin, "again", None);
+    let r = admin.post_csrf(
+        "/api/admin/servers/again/delete",
+        json!({"delete_files": true}),
+    );
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.body["files_deleted"], true);
+    assert!(r.body.get("warning").is_none(), "{:?}", r.body);
+    let sent = agent.sent();
+    let account = sent
+        .iter()
+        .position(|c| c == &remove_account("again"))
+        .unwrap();
+    let folder = sent
+        .iter()
+        .position(|c| c == &remove_folder("again"))
+        .unwrap();
+    assert!(account < folder);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_cannot_be_deleted_is_reported_not_a_reason_to_keep_the_server() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (w, agent) = service_world(tmp.path());
+    let mut admin = with_server(&w);
+    // The first command after the delete is the account's; fail the folder's.
+    agent.fail_next(AgentError::Failed("nothing to remove".into()));
+    let r = admin.post_csrf(
+        "/api/admin/servers/survival/delete",
+        json!({"delete_files": true}),
+    );
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.body["status"], "deleted");
+    let warning = r.body["warning"].as_str().unwrap();
+    assert!(warning.contains("exo-survival"), "{warning}");
+    assert_eq!(
+        admin.get("/api/servers/survival").status,
+        StatusCode::NOT_FOUND
+    );
+}
