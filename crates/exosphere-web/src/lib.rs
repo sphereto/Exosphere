@@ -34,7 +34,9 @@ mod settings;
 mod startup;
 pub mod tls;
 mod ui;
-pub use metrics::{metrics_tick, remote_tick, run_metrics, Sampler};
+pub use metrics::{
+    load_metrics, metrics_tick, prune_metrics, remote_tick, run_metrics, save_metrics, Sampler,
+};
 
 /// Completes once `stop` has turned true. If its sender is gone without that,
 /// it never completes: nothing asked the program to stop.

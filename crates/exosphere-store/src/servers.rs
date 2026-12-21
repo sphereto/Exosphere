@@ -421,6 +421,9 @@ impl Store {
         if n == 0 {
             return Err(ServerError::NotFound);
         }
+        // Its history goes with it: a later server with this id starts fresh.
+        self.conn
+            .execute("DELETE FROM metrics WHERE server_id = ?1", params![server])?;
         self.audit_server(Some(actor), server, "server_deleted", "", "host", now)?;
         Ok(())
     }

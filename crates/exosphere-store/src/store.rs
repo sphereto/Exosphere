@@ -223,6 +223,18 @@ CREATE TABLE schedules (
 );
 CREATE INDEX schedules_server ON schedules(server_id);
 ",
+    "
+-- The CPU and memory history behind the graphs, so it survives a restart.
+-- server_id is '' for the whole PC. There is no foreign key for that reason;
+-- deleting a server removes its rows, and any left behind are never read.
+CREATE TABLE metrics (
+    server_id TEXT NOT NULL,
+    t         INTEGER NOT NULL,
+    cpu       REAL NOT NULL,
+    memory    INTEGER NOT NULL,
+    PRIMARY KEY (server_id, t)
+) WITHOUT ROWID;
+",
 ];
 
 pub struct Store {

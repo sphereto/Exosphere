@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use exosphere_agent::{tree_usage, AgentReply};
 use exosphere_core::agent::{AgentCommand, ServerId};
 use exosphere_core::perm::Permission;
-use exosphere_store::Server;
+use exosphere_store::{MetricRow, Server};
 use serde::Serialize;
 use serde_json::json;
 use sysinfo::{Disks, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -40,28 +40,79 @@ pub(crate) struct Sample {
     n: u32,
 }
 
+/// Readings waiting to be saved are capped, so a database that cannot be
+/// written to does not make the panel's memory grow without end.
+const MAX_UNSAVED: usize = 20_000;
+
 #[derive(Default)]
-pub(crate) struct History(Mutex<HashMap<String, Vec<Sample>>>);
+pub(crate) struct History {
+    samples: Mutex<HashMap<String, Vec<Sample>>>,
+    /// Taken since the last save, as they were taken.
+    unsaved: Mutex<Vec<(String, Sample)>>,
+}
+
+fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 impl History {
     fn record(&self, server: &str, s: Sample) {
-        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = locked(&self.samples);
         let list = all.entry(server.to_string()).or_default();
         list.push(s);
         thin(list, s.t);
+        let mut unsaved = locked(&self.unsaved);
+        if unsaved.len() >= MAX_UNSAVED {
+            unsaved.drain(..MAX_UNSAVED / 2);
+        }
+        unsaved.push((server.to_string(), s));
     }
 
     fn since(&self, server: &str, now: u64) -> Vec<Sample> {
-        let all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let all = locked(&self.samples);
         let list = all.get(server).map(Vec::as_slice).unwrap_or_default();
         list.iter().filter(|s| s.t + KEEP > now).copied().collect()
     }
 
     pub(crate) fn forget(&self, server: &str) {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(server);
+        locked(&self.samples).remove(server);
+        locked(&self.unsaved).retain(|(id, _)| id != server);
+    }
+
+    fn take_unsaved(&self) -> Vec<(String, Sample)> {
+        std::mem::take(&mut *locked(&self.unsaved))
+    }
+
+    /// Readings that could not be saved, to be tried again with the next ones.
+    fn put_back(&self, mut rows: Vec<(String, Sample)>) {
+        let mut unsaved = locked(&self.unsaved);
+        rows.append(&mut unsaved);
+        let extra = rows.len().saturating_sub(MAX_UNSAVED);
+        rows.drain(..extra);
+        *unsaved = rows;
+    }
+
+    /// Readings saved earlier, oldest first per server, as at the start.
+    fn load(&self, rows: Vec<MetricRow>, now: u64) {
+        let mut loaded: HashMap<String, Vec<Sample>> = HashMap::new();
+        for r in rows {
+            loaded.entry(r.server_id).or_default().push(Sample {
+                t: r.t,
+                cpu: r.cpu,
+                memory: r.memory,
+                n: 1,
+            });
+        }
+        let mut all = locked(&self.samples);
+        for (server, mut list) in loaded {
+            // Anything taken since the panel started comes after what was saved.
+            let last = list.last().map_or(0, |s| s.t);
+            if let Some(newer) = all.remove(&server) {
+                list.extend(newer.into_iter().filter(|s| s.t > last));
+            }
+            thin(&mut list, now);
+            all.insert(server, list);
+        }
     }
 }
 
@@ -184,6 +235,49 @@ pub async fn remote_tick(shared: &Arc<Shared>) {
 }
 
 /// Samples for as long as the panel runs.
+/// Writes the readings taken since the last call to the database. If that
+/// fails they are kept and tried again with the next ones.
+pub fn save_metrics(shared: &Shared) {
+    let rows = shared.metrics.take_unsaved();
+    if rows.is_empty() {
+        return;
+    }
+    let list: Vec<MetricRow> = rows
+        .iter()
+        .map(|(server, s)| MetricRow {
+            server_id: server.clone(),
+            t: s.t,
+            cpu: s.cpu,
+            memory: s.memory,
+        })
+        .collect();
+    let saved = locked(&shared.auth).store_mut().metrics_add(&list);
+    if let Err(e) = saved {
+        eprintln!("exosphere: the metrics history was not saved: {e}");
+        shared.metrics.put_back(rows);
+    }
+}
+
+/// Reads back the history saved before the panel last stopped.
+pub fn load_metrics(shared: &Shared) {
+    let now = (shared.now)();
+    let rows = locked(&shared.auth)
+        .store()
+        .metrics_since(now.saturating_sub(KEEP));
+    match rows {
+        Ok(rows) => shared.metrics.load(rows, now),
+        Err(e) => eprintln!("exosphere: the metrics history could not be read: {e}"),
+    }
+}
+
+/// Removes saved readings that are more than a day old.
+pub fn prune_metrics(shared: &Shared) {
+    let before = (shared.now)().saturating_sub(KEEP);
+    if let Err(e) = locked(&shared.auth).store_mut().metrics_prune(before) {
+        eprintln!("exosphere: old metrics history was not removed: {e}");
+    }
+}
+
 pub async fn run_metrics(shared: Arc<Shared>) {
     // Without this PC's own readings the agent's can still be had.
     let mut sampler = match Sampler::new() {
@@ -196,13 +290,32 @@ pub async fn run_metrics(shared: Arc<Shared>) {
     if sampler.is_none() && shared.registry.service.get().is_none() {
         return;
     }
+    // What was saved before the last stop comes back, so the graphs do not
+    // start empty; the database is asked from threads that may wait for it.
+    let saved = shared.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        load_metrics(&saved);
+        prune_metrics(&saved);
+    })
+    .await;
     let mut every = tokio::time::interval(Duration::from_secs(EVERY));
+    let mut ticks = 0u64;
     loop {
         every.tick().await;
         if let Some(sampler) = sampler.as_mut() {
             metrics_tick(&shared, sampler);
         }
         remote_tick(&shared).await;
+        ticks += 1;
+        let saved = shared.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            save_metrics(&saved);
+            // Once an hour.
+            if ticks.is_multiple_of(360) {
+                prune_metrics(&saved);
+            }
+        })
+        .await;
     }
 }
 
@@ -355,5 +468,90 @@ mod tests {
         assert_eq!(h.since("a", start + KEEP + 40).len(), 2);
         h.forget("a");
         assert!(h.since("a", start).is_empty());
+    }
+
+    fn reading(t: u64, cpu: f32) -> Sample {
+        Sample {
+            t,
+            cpu,
+            memory: 1,
+            n: 1,
+        }
+    }
+
+    fn row(server: &str, t: u64, cpu: f32) -> MetricRow {
+        MetricRow {
+            server_id: server.into(),
+            t,
+            cpu,
+            memory: 1,
+        }
+    }
+
+    #[test]
+    fn readings_wait_to_be_saved_and_are_taken_once() {
+        let h = History::default();
+        h.record("a", reading(10, 1.0));
+        h.record("b", reading(10, 2.0));
+        h.record("a", reading(20, 3.0));
+        let taken = h.take_unsaved();
+        let order: Vec<(&str, u64)> = taken.iter().map(|(s, r)| (s.as_str(), r.t)).collect();
+        assert_eq!(order, [("a", 10), ("b", 10), ("a", 20)]);
+        assert!(h.take_unsaved().is_empty());
+        // The graphs do not depend on them being saved.
+        assert_eq!(h.since("a", 30).len(), 2);
+    }
+
+    #[test]
+    fn readings_that_could_not_be_saved_go_first_next_time() {
+        let h = History::default();
+        h.record("a", reading(10, 1.0));
+        let failed = h.take_unsaved();
+        h.record("a", reading(20, 2.0));
+        h.put_back(failed);
+        let ts: Vec<u64> = h.take_unsaved().iter().map(|(_, r)| r.t).collect();
+        assert_eq!(ts, [10, 20]);
+    }
+
+    #[test]
+    fn unsaved_readings_are_capped_and_a_deleted_server_has_none() {
+        let h = History::default();
+        for t in 0..(MAX_UNSAVED as u64 + 5) {
+            h.record("a", reading(t, 1.0));
+        }
+        let taken = h.take_unsaved();
+        assert!(taken.len() <= MAX_UNSAVED);
+        assert_eq!(
+            taken.last().unwrap().1.t,
+            MAX_UNSAVED as u64 + 4,
+            "newest kept"
+        );
+        h.record("a", reading(1, 1.0));
+        h.record("b", reading(1, 1.0));
+        h.forget("a");
+        let left = h.take_unsaved();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].0, "b");
+        assert!(h.since("a", 10).is_empty());
+    }
+
+    #[test]
+    fn saved_history_is_thinned_when_loaded_and_keeps_what_is_newer() {
+        let h = History::default();
+        let now = 100_000;
+        // Taken since the panel started.
+        h.record("a", reading(now - 5, 9.0));
+        // Saved before: one every 10 seconds for two hours, ending an hour ago.
+        let saved: Vec<MetricRow> = (0..720)
+            .map(|i| row("a", now - 3 * 3600 + i * 10, 1.0))
+            .chain([row("", now - 100, 2.0)])
+            .collect();
+        h.load(saved, now);
+        let a = h.since("a", now);
+        // An hour of old readings became minute averages: far fewer than 720.
+        assert!(a.len() < 200, "{}", a.len());
+        assert_eq!(a.last().unwrap().t, now - 5, "the newer reading is kept");
+        assert!(a.windows(2).all(|w| w[0].t < w[1].t), "in order");
+        assert_eq!(h.since("", now).len(), 1);
     }
 }

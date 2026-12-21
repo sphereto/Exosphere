@@ -460,8 +460,11 @@ from the agent instead, in the same units, and a server only gets its first
 sample once the agent has looked at it twice.
 
 Samples are taken every 10 seconds, kept in full for one hour and as
-one-minute averages up to 24 hours. They are held in memory only and are lost
-when the panel stops.
+one-minute averages up to 24 hours. Every reading is also saved in the panel's
+database as it is taken (a few thousand small rows per server per day) and read
+back when the panel starts, so a restart does not empty the graphs. While the
+panel was off there are no readings, so the graph has a gap. Saved readings
+older than a day are removed once an hour, and a deleted server's go with it.
 
 ## Whole PC (admin door only)
 

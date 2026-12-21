@@ -8,6 +8,7 @@ mod allocations;
 mod auth;
 mod backups;
 mod invites;
+mod metrics;
 mod schedules;
 mod servers;
 mod startup;
@@ -28,6 +29,7 @@ pub use invites::{
     AcceptError, Accepted, InviteCreated, InviteOutcome, InvitePreview, PendingInvite,
     ResetRequest, INVITE_TTL, RESET_TTL,
 };
+pub use metrics::MetricRow;
 pub use schedules::{ScheduleDraft, StoredSchedule, MAX_SCHEDULES};
 pub use servers::{Member, Server, ServerError, ServerKind};
 pub use startup::{LaunchConfig, Runtime, RuntimeKind, Startup};
