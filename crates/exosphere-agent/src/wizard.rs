@@ -35,6 +35,9 @@ pub struct Plan {
     pub open_firewall: bool,
     /// Certificate and private key (PEM files) for HTTPS on the public door.
     pub tls: Option<(PathBuf, PathBuf)>,
+    /// A website or email address, which PaperMC requires of whoever downloads
+    /// Paper. Without it the panel does not offer Paper.
+    pub contact: Option<String>,
 }
 
 /// Quick setup: sensible for a PC that does other things too.
@@ -56,7 +59,57 @@ pub fn suggest(m: &Machine) -> Plan {
         admin: "127.0.0.1:8745".into(),
         open_firewall: false,
         tls: None,
+        contact: None,
     }
+}
+
+/// The Java the wizard offers to install: Temurin 21, the long-term release.
+/// Current Minecraft needs 21, and older versions run on it too.
+pub const JAVA_PACKAGE: &str = "EclipseAdoptium.Temurin.21.JDK";
+
+/// What `winget` is given to install it, without asking anything.
+pub fn winget_install_args() -> Vec<String> {
+    [
+        "install",
+        "--id",
+        JAVA_PACKAGE,
+        "--exact",
+        "--silent",
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
+/// The major version in the name of a Java install folder: `jdk-21.0.4.7-hotspot`
+/// is 21, `jdk-17.0.9` is 17, `jre1.8.0_391` is 8 (Java 8 calls itself 1.8).
+pub fn java_major(folder: &str) -> Option<u32> {
+    let start = folder.find(|c: char| c.is_ascii_digit())?;
+    let mut numbers = folder[start..]
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|n| !n.is_empty())
+        .map(|n| n.parse::<u32>().ok());
+    let first = numbers.next()??;
+    if first == 1 {
+        numbers.next()?
+    } else {
+        Some(first)
+    }
+}
+
+/// Asks whether to install Java, for a PC that has none. Anything but a yes is
+/// a no, so Enter alone installs nothing.
+pub fn ask_install_java(input: &mut impl BufRead, out: &mut impl Write) -> io::Result<bool> {
+    writeln!(
+        out,
+        "\nJava was not found. Minecraft servers need it. It can be installed now with the Windows package manager (Eclipse Temurin 21)."
+    )?;
+    write!(out, "Install Java now (yes/no) [no]: ")?;
+    out.flush()?;
+    let mut answer = String::new();
+    input.read_line(&mut answer)?;
+    Ok(yes_no(answer.trim()).unwrap_or(false))
 }
 
 /// The port of an address such as `0.0.0.0:8080`.
@@ -262,6 +315,21 @@ pub fn ask(mut p: Plan, input: &mut impl BufRead, out: &mut impl Write) -> io::R
             p.tls = Some((cert, key));
         }
     }
+    p.contact = field(
+        i,
+        o,
+        "Website or email for PaperMC's download service (empty to leave Paper out)",
+        "",
+        |s| {
+            if s.is_empty() {
+                Ok(None)
+            } else if exosphere_core::valid_contact(s) {
+                Ok(Some(s.to_string()))
+            } else {
+                Err("a website or an email address, with no spaces".into())
+            }
+        },
+    )?;
     Ok(p)
 }
 
@@ -326,6 +394,9 @@ pub fn panel_args(p: &Plan) -> Vec<String> {
     if let Some(ports) = &p.ports {
         args.extend(["--ports".into(), ports.clone()]);
     }
+    if let Some(contact) = &p.contact {
+        args.extend(["--contact".into(), contact.clone()]);
+    }
     args
 }
 
@@ -364,7 +435,7 @@ mod tests {
         let mut out = Vec::new();
         // Folder: kept. Memory: "lots" is refused, then 4096. Rest: kept, the
         // firewall question included, and no certificate.
-        let answers = "\nlots\n4096\n\n\n\n\n0.0.0.0:9000\n\n\n";
+        let answers = "\nlots\n4096\n\n\n\n\n0.0.0.0:9000\n\n\n\n";
         let p = ask(suggest(&machine()), &mut answers.as_bytes(), &mut out).unwrap();
         assert_eq!(p.memory_mib, 4096);
         assert_eq!(p.cpu_cores, 8);
@@ -403,7 +474,7 @@ mod tests {
     fn a_panel_only_this_pc_can_reach_gets_no_questions_and_no_rule() {
         let mut p = suggest(&machine());
         (p.open_firewall, p.tls) = (true, Some(("c".into(), "k".into())));
-        let answers = format!("{KEEP}127.0.0.1:9000\n");
+        let answers = format!("{KEEP}127.0.0.1:9000\n\n");
         let p = ask(p, &mut answers.as_bytes(), &mut Vec::new()).unwrap();
         assert!(!p.open_firewall && p.tls.is_none());
         let args = install_args(&p, Path::new("/x/exosphere-panel.exe")).join(" ");
@@ -420,7 +491,7 @@ mod tests {
         // is refused, then the real one. Key: the certificate is refused, then
         // the real one.
         let answers = format!(
-            "{KEEP}0.0.0.0:443\nno\n{}\n{}\n{}\n{}\n{}\n",
+            "{KEEP}0.0.0.0:443\nno\n{}\n{}\n{}\n{}\n{}\n\n",
             notes.display(),
             dir.path().join("missing.pem").display(),
             cert.display(),
@@ -466,5 +537,53 @@ mod tests {
         let args = install_args(&p, Path::new("/x/exosphere-panel.exe")).join(" ");
         assert!(!args.contains("--open-port") && !args.contains("--tls"));
         assert!(describe(&p).contains("http://127.0.0.1:8080"));
+    }
+
+    #[test]
+    fn java_folders_are_compared_by_their_version_not_their_spelling() {
+        assert_eq!(java_major("jdk-21.0.4.7-hotspot"), Some(21));
+        assert_eq!(java_major("jdk-17.0.9.9-hotspot"), Some(17));
+        assert_eq!(java_major("jre1.8.0_391"), Some(8));
+        assert_eq!(java_major("jdk1.8.0_202"), Some(8));
+        assert_eq!(java_major("zulu21.34.19-ca-jdk21.0.3-win_x64"), Some(21));
+        assert_eq!(java_major("microsoft-jdk-17"), Some(17));
+        assert_eq!(java_major("jdk-latest"), None);
+        // Text order would put 8 above 21; the version does not.
+        assert!(java_major("jdk-21.0.4") > java_major("jdk1.8.0_202"));
+        assert!("jdk1.8.0_202" > "jdk-21.0.4");
+    }
+
+    #[test]
+    fn installing_java_is_only_done_when_asked_for() {
+        let ask = |answer: &str| {
+            let mut out = Vec::new();
+            let yes = ask_install_java(&mut answer.as_bytes(), &mut out).unwrap();
+            assert!(String::from_utf8(out)
+                .unwrap()
+                .contains("Java was not found"));
+            yes
+        };
+        assert!(ask("yes\n") && ask("Y\n"));
+        assert!(!ask("\n") && !ask("no\n") && !ask("what?\n") && !ask(""));
+        let args = winget_install_args().join(" ");
+        assert!(args.starts_with("install --id EclipseAdoptium.Temurin.21.JDK --exact"));
+        assert!(args.contains("--silent") && args.contains("--accept-package-agreements"));
+    }
+
+    #[test]
+    fn the_contact_for_paper_is_optional_and_checked() {
+        // A wrong one is asked for again.
+        let answers = format!("{KEEP}127.0.0.1:9000\nnot a site\nme@example.org\n");
+        let p = ask(
+            suggest(&machine()),
+            &mut answers.as_bytes(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(p.contact.as_deref(), Some("me@example.org"));
+        let args = panel_args(&p).join(" ");
+        assert!(args.contains("--contact me@example.org"));
+        let none = suggest(&machine());
+        assert!(none.contact.is_none() && !panel_args(&none).join(" ").contains("--contact"));
     }
 }

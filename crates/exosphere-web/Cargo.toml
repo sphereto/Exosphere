@@ -22,6 +22,7 @@ exosphere-files = { path = "../exosphere-files" }
 exosphere-players = { path = "../exosphere-players" }
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 exosphere-schedules = { path = "../exosphere-schedules" }
+exosphere-software = { path = "../exosphere-software" }
 exosphere-auth = { path = "../exosphere-auth" }
 exosphere-core = { path = "../exosphere-core" }
 exosphere-mail = { path = "../exosphere-mail" }

@@ -60,6 +60,7 @@ const CATEGORIES: &[(&str, &[Rule])] = &[
             Exact("server_limits_changed"),
             Exact("startup_changed"),
             Prefix("server_reinstall"),
+            Prefix("software_"),
         ],
     ),
 ];

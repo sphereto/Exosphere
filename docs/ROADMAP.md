@@ -13,6 +13,7 @@ What is left, in the order it is planned. Nothing here is a promise of a date.
    certificate you provide (`docs/HTTPS.md`), a firewall rule for the panel
    port, and the advanced wizard asking for both. Not yet: getting
    certificates automatically.
+   Server software (Mojang and Paper) can be downloaded and installed.
 4. **Easy install with a setup wizard** (below). Written: a console
    wizard, `exosphere-setup`, which installs the panel as a service and, in
    advanced setup, asks about the firewall and HTTPS. Not yet: a browser

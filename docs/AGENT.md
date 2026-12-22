@@ -165,6 +165,14 @@ opens the browser, where you set up two-factor. A shortcut to the
 administrator page is left on the desktop. If Exosphere is already installed,
 run `exosphere-agent.exe uninstall` first.
 
+If the PC has no Java, setup offers to install Eclipse Temurin 21 with the
+Windows package manager (`winget`); Enter alone says no, and `--install-java`
+says yes without asking. If that does not work, setup says where to get Java and
+carries on. With several Javas installed the newest version is used.
+
+Advanced setup also asks for a website or email address for PaperMC's download
+service (empty leaves Paper out; see "Server software" in `docs/API.md`).
+
 With `--advanced`, if the address users connect to lets other PCs in (not
 `127.0.0.1`), the wizard also asks whether to open that port in Windows
 Firewall and for an HTTPS certificate and key (`docs/HTTPS.md`). Quick setup

@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use exosphere_agent::wizard::{ask, describe, install_args, suggest, Machine, Plan};
+use exosphere_agent::wizard::{
+    ask, ask_install_java, describe, install_args, java_major, suggest, winget_install_args,
+    Machine, Plan,
+};
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows_sys::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
@@ -33,7 +36,14 @@ fn find_java() -> Option<PathBuf> {
     .flatten()
     .filter_map(|e| Some(e.ok()?.path().join(r"bin\java.exe")))
     .filter(|p| p.is_file())
-    .max();
+    // The newest, by version: by name, "jdk1.8" would beat "jdk-21".
+    .max_by_key(|p| {
+        let folder = p.parent().and_then(Path::parent).and_then(Path::file_name);
+        (
+            folder.and_then(|f| java_major(&f.to_string_lossy())),
+            p.clone(),
+        )
+    });
     home.filter(|h| h.is_file()).or(found)
 }
 
@@ -135,6 +145,20 @@ fn post_setup(admin: &str, user: &str, pass: &str) -> Result {
     }
 }
 
+/// Installs Java with the Windows package manager and looks for it again. The
+/// result of the install is not trusted, only whether Java is there after it.
+fn install_java() -> Option<PathBuf> {
+    println!("Installing Java (this can take a minute)...");
+    let _ = Command::new("winget").args(winget_install_args()).status();
+    let found = find_java();
+    if found.is_none() {
+        println!(
+            "Java could not be installed from here. Get it from https://adoptium.net and add it in the panel later; everything else is set up as usual."
+        );
+    }
+    found
+}
+
 fn install(p: &Plan, here: &Path) -> Result {
     println!("Installing the agent and the panel as services...");
     let mut cmd = Command::new(here.join("exosphere-agent.exe"));
@@ -175,6 +199,13 @@ pub fn run() -> Result {
     let mut plan = suggest(&machine()?);
     if has("--advanced") {
         plan = ask(plan, &mut input, &mut io::stdout())?;
+    }
+    // Asked only in a console someone is sitting at, unless it is asked for.
+    if plan.java.is_none()
+        && (has("--install-java")
+            || (!unattended && ask_install_java(&mut input, &mut io::stdout())?))
+    {
+        plan.java = install_java();
     }
     println!("This will set up:\n{}", describe(&plan));
     let admin = if unattended {

@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Installing server software through the panel, with a local HTTPS server
+//! standing in for Mojang.
+#![cfg(unix)]
+mod common;
+
+use std::net::SocketAddr;
+
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::Router;
+use common::*;
+use exosphere_software::{Catalog, Fetcher};
+use exosphere_web::tls::{serve, Certificate};
+use exosphere_web::{RuntimeConfig, WebConfig};
+use rustls::RootCertStore;
+use serde_json::json;
+use tokio::net::TcpListener;
+
+const JAR: &str = "PK-pretend-server-jar";
+const JAR_SHA1: &str = "bf5296d03b5239cd784a0cce8cdd90ed3e637b7f";
+const JAR_SHA256: &str = "47826fa373edfdbca766eb94146840039ad51c13fb97b13cd0421273a459f853";
+
+/// A fake Mojang serving version 1.21.4, and the catalog that asks it.
+async fn publisher(dir: &std::path::Path) -> Catalog {
+    let made = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let (cert, key) = (dir.join("fake.crt"), dir.join("fake.key"));
+    std::fs::write(&cert, made.cert.pem()).unwrap();
+    std::fs::write(&key, made.signing_key.serialize_pem()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address: SocketAddr = listener.local_addr().unwrap();
+    let base = format!("https://localhost:{}", address.port());
+    let description = json!({
+        "javaVersion": {"majorVersion": 21},
+        "downloads": {"server": {"sha1": JAR_SHA1, "size": JAR.len(), "url": format!("{base}/jar")}}
+    })
+    .to_string();
+    let manifest = json!({"versions": [
+        {"id": "1.21.4", "type": "release", "url": format!("{base}/version")},
+        {"id": "1.21.5-pre1", "type": "snapshot", "url": format!("{base}/version")}
+    ]})
+    .to_string();
+    let app = Router::new()
+        .route("/manifest", get(move || async move { manifest }))
+        .route("/version", get(move || async move { description }))
+        .route("/jar", get(|| async { JAR }));
+    tokio::spawn(serve(listener, app, Certificate::new(cert, key).unwrap()));
+    let mut roots = RootCertStore::empty();
+    roots.add(made.cert.der().clone()).unwrap();
+    let fetcher =
+        Fetcher::with_roots("exosphere-test (test@example.test)", &["localhost"], roots).any_port();
+    Catalog::with(fetcher, &format!("{base}/manifest"), &base)
+}
+
+fn config(dir: &std::path::Path, contact: Option<&str>) -> WebConfig {
+    let mut runtime = RuntimeConfig::new(dir.join("servers"));
+    runtime.java = Some(fake_java(dir));
+    runtime.recheck = std::time::Duration::from_millis(100);
+    WebConfig {
+        public_hosts: vec![PUBLIC_HOST.into()],
+        secure_cookies: true,
+        budget: Some(BUDGET),
+        runtime: Some(runtime),
+        contact: contact.map(String::from),
+        ..Default::default()
+    }
+}
+
+const INSTALL: &str = "/api/admin/servers/survival/software";
+
+fn request(accept: bool) -> serde_json::Value {
+    json!({"software": "vanilla", "version": "1.21.4", "accept_eula": accept})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn paper_is_offered_only_with_a_contact_to_give() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (contact, expected) in [(None, false), (Some("https://example.test/me"), true)] {
+        let dir = tmp.path().join(expected.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let w = World::new(config(&dir, contact));
+        let mut admin = with_server(&w);
+        let r = admin.get("/api/admin/software");
+        assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+        assert_eq!(r.body["eula"], "https://aka.ms/MinecraftEULA");
+        assert_eq!(r.body["software"][0]["id"], "vanilla");
+        assert_eq!(r.body["software"][0]["available"], true);
+        assert_eq!(r.body["software"][1]["id"], "paper");
+        assert_eq!(r.body["software"][1]["available"], expected);
+        if !expected {
+            let r = admin.get("/api/admin/software/paper/versions");
+            assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+            let r = admin.post_csrf(
+                INSTALL,
+                json!({"software": "paper", "version": "1.21.4", "accept_eula": true}),
+            );
+            assert_eq!(r.status, StatusCode::CONFLICT);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_administrator_lists_versions_and_installs_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let w = World::new(config(tmp.path(), None));
+    w.shared.use_catalog(publisher(tmp.path()).await);
+    let mut admin = with_server(&w);
+    let folder = tmp.path().join("servers/survival");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("eula.txt"), "#kept\neula=false\n").unwrap();
+
+    let r = admin.get("/api/admin/software/vanilla/versions");
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(
+        r.body["versions"],
+        json!([{"id": "1.21.4", "kind": "release"}])
+    );
+    let r = admin.get("/api/admin/software/vanilla/versions?snapshots=true");
+    assert_eq!(r.body["versions"].as_array().unwrap().len(), 2);
+
+    // Without the EULA nothing is downloaded.
+    let r = admin.post_csrf(INSTALL, request(false));
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+    assert!(!folder.join("server.jar").exists());
+
+    let r = admin.post_csrf(INSTALL, request(true));
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["file"], "server.jar");
+    assert_eq!(r.body["sha256"], JAR_SHA256);
+    assert_eq!(r.body["java_major"], 21);
+    assert_eq!(r.body["replaced_previous"], false);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("server.jar")).unwrap(),
+        JAR
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("eula.txt")).unwrap(),
+        "#kept\neula=true\n"
+    );
+    // A second install keeps the first.
+    let r = admin.post_csrf(INSTALL, request(true));
+    assert_eq!(r.body["replaced_previous"], true);
+    assert!(folder.join("server.jar.previous").exists());
+    // It is on record.
+    let log = admin.get("/api/servers/survival/activity").body.to_string();
+    assert!(log.contains("software_installed"), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_cannot_be_installed_is_refused_and_nothing_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let w = World::new(config(tmp.path(), None));
+    w.shared.use_catalog(publisher(tmp.path()).await);
+    let mut admin = with_server(&w);
+    let folder = tmp.path().join("servers/survival");
+    std::fs::create_dir_all(&folder).unwrap();
+    add_jar(tmp.path(), "survival");
+
+    let r = admin.post_csrf(
+        INSTALL,
+        json!({"software": "spigot", "version": "1.21.4", "accept_eula": true}),
+    );
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = admin.post_csrf(
+        INSTALL,
+        json!({"software": "vanilla", "version": "0.0.0", "accept_eula": true}),
+    );
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+    let r = admin.post_csrf("/api/admin/servers/nothing/software", request(true));
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    // Not for anyone but the administrator.
+    let mut alice = login_user(&w, "alice");
+    let r = alice.post_csrf(INSTALL, request(true));
+    assert_ne!(r.status, StatusCode::OK);
+    assert_eq!(std::fs::read(folder.join("server.jar")).unwrap(), b"jar");
+
+    // Not while it runs.
+    let r = alice.post_csrf("/api/servers/survival/power", json!({"action": "start"}));
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let r = admin.post_csrf(INSTALL, request(true));
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+    assert_eq!(std::fs::read(folder.join("server.jar")).unwrap(), b"jar");
+    alice.post_csrf("/api/servers/survival/power", json!({"action": "kill"}));
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+}

@@ -12,6 +12,7 @@
 //! bypass with a forged header. Which door a request came through is decided
 //! by which socket accepted it.
 
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -31,6 +32,7 @@ mod runtime;
 mod schedule_runner;
 mod schedules;
 mod settings;
+mod software;
 mod startup;
 pub mod tls;
 mod ui;
@@ -65,6 +67,7 @@ use exosphere_core::agent::{AgentCommand, AgentPolicy, PortPolicy, ServerId};
 use exosphere_core::limits::{HostBudget, ServerLimits};
 use exosphere_core::perm::{Permission, PermissionSet};
 use exosphere_mail::{Mailer, SmtpMailer};
+use exosphere_software::Catalog;
 use exosphere_store::{
     AdminError, Auth, LoginError, LoginOutcome, ServerError, ServerKind, SessionError, SessionInfo,
     StoreError, PENDING_SECONDS,
@@ -99,6 +102,10 @@ pub struct WebConfig {
     /// times in a schedule's cron expression are read in it. Fixed, with no
     /// daylight-saving handling. Default 0 (UTC).
     pub schedule_utc_offset_minutes: i32,
+    /// How to reach whoever runs this panel (`--contact`, a website or email
+    /// address). PaperMC requires it in every request, so without it Paper is
+    /// not offered.
+    pub contact: Option<String>,
 }
 
 pub struct Shared {
@@ -113,11 +120,38 @@ pub struct Shared {
     metrics: metrics::History,
     /// One player-list edit at a time (each is read, change, write).
     players_lock: tokio::sync::Mutex<()>,
+    /// Where server software comes from.
+    software: std::sync::RwLock<Arc<Catalog>>,
+    /// Servers whose software is being installed right now.
+    installing: Mutex<HashSet<String>>,
     cfg: WebConfig,
+}
+
+impl Shared {
+    fn catalog(&self) -> Arc<Catalog> {
+        self.software
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Asks somewhere else for server software. For tests.
+    pub fn use_catalog(&self, catalog: Catalog) {
+        *self.software.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(catalog);
+    }
 }
 
 pub fn shared(auth: Auth, cfg: WebConfig) -> Arc<Shared> {
     shared_with_clock(auth, cfg, system_clock)
+}
+
+/// Who the panel says it is when it downloads server software.
+fn software_agent(cfg: &WebConfig) -> String {
+    let name = concat!("Exosphere-Panel/", env!("CARGO_PKG_VERSION"));
+    match &cfg.contact {
+        Some(contact) => format!("{name} ({contact})"),
+        None => name.to_string(),
+    }
 }
 
 fn system_clock() -> u64 {
@@ -193,6 +227,8 @@ pub fn shared_with_agent(
         sched: schedule_runner::State::default(),
         metrics: metrics::History::default(),
         players_lock: tokio::sync::Mutex::new(()),
+        software: std::sync::RwLock::new(Arc::new(Catalog::new(&software_agent(&cfg)))),
+        installing: Mutex::default(),
         cfg,
     })
 }
@@ -392,7 +428,13 @@ fn build(st: AppState) -> Router {
                 "/api/admin/servers/{id}/allocations/remove",
                 post(network::remove),
             )
-            .route("/api/admin/servers/{id}/delete", post(admin_server_delete));
+            .route("/api/admin/servers/{id}/delete", post(admin_server_delete))
+            .route("/api/admin/software", get(software::list))
+            .route(
+                "/api/admin/software/{software}/versions",
+                get(software::versions),
+            )
+            .route("/api/admin/servers/{id}/software", post(software::install));
     }
     r.merge(ui::routes())
         .layer(middleware::from_fn_with_state(st.clone(), guard))

@@ -78,6 +78,13 @@ fn parse_args() -> Result<Args, String> {
             "--stop-on-stdin" => stop_on_stdin = true,
             "--tls-cert" => tls_cert = Some(PathBuf::from(value()?)),
             "--tls-key" => tls_key = Some(PathBuf::from(value()?)),
+            "--contact" => {
+                let contact = value()?;
+                if !exosphere_core::valid_contact(&contact) {
+                    return Err("--contact is a website or an email address".into());
+                }
+                cfg.contact = Some(contact);
+            }
             "--secure-cookies" => cfg.secure_cookies = true,
             "--trust-forwarded-for" => cfg.trust_forwarded_for = true,
             "--memory-mib" => mem = Some(value()?.parse::<u64>().map_err(|_| "bad --memory-mib")?),
