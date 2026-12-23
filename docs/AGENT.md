@@ -197,7 +197,9 @@ exosphere-agent install-panel --data-root C:\Exosphere\servers ^
 Two optional settings: `--open-port N` opens that TCP port in Windows Firewall
 for the panel (one rule, `Exosphere-panel`, private and domain networks only),
 and `--tls-cert FILE --tls-key FILE` copies a certificate and key into
-`--state-dir` and starts the panel with HTTPS. If the firewall cannot be
+`--state-dir` and starts the panel with HTTPS. For a Let's Encrypt domain, `--open-http-port 80` adds the rule for the
+certificate check, and `--acme-domain` and `--acme-accept-terms` go after `--`
+(`docs/HTTPS.md`). If the firewall cannot be
 changed the install still completes and says so.
 `--data-root` and each `--grant` folder are opened to it too. Everything after
 `--` is the panel's own options. What the panel prints goes to `panel.log` in the

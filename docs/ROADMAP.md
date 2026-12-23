@@ -10,9 +10,9 @@ What is left, in the order it is planned. Nothing here is a promise of a date.
    and used by the panel with `--agent-service`, including CPU and memory
    graphs (saved across restarts). Needs trying on a real PC.
 3. **HTTPS** and safe access from the internet. Written: HTTPS from a
-   certificate you provide (`docs/HTTPS.md`), a firewall rule for the panel
-   port, and the advanced wizard asking for both. Not yet: getting
-   certificates automatically.
+   certificate you provide or one from Let's Encrypt (`docs/HTTPS.md`), firewall
+   rules, and the advanced wizard asking. Automatic certificates have not been
+   tried against Let's Encrypt or on Windows.
    Server software (Mojang and Paper) can be downloaded and installed.
 4. **Easy install with a setup wizard** (below). Written: a console
    wizard, `exosphere-setup`, which installs the panel as a service and, in

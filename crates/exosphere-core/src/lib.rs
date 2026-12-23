@@ -22,3 +22,50 @@ pub fn valid_contact(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_graphic() && !matches!(b, b'(' | b')' | b'"' | b'\\'))
 }
+
+/// Whether `s` can be the name on a public certificate: a DNS name with a dot,
+/// in ASCII (an international name is written in its `xn--` form). Not an IP
+/// address and not a wildcard.
+pub fn valid_domain(s: &str) -> bool {
+    let labels: Vec<&str> = s.split('.').collect();
+    s.len() <= 253
+        && labels.len() >= 2
+        && labels.iter().all(|l| {
+            (1..=63).contains(&l.len())
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        && labels
+            .last()
+            .is_some_and(|l| l.bytes().any(|b| b.is_ascii_alphabetic()))
+}
+
+#[cfg(test)]
+mod domain_tests {
+    use super::valid_domain;
+
+    #[test]
+    fn only_names_a_certificate_can_be_issued_for() {
+        for ok in [
+            "panel.example.com",
+            "a-b.example.co",
+            "xn--bcher-kva.example",
+        ] {
+            assert!(valid_domain(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "localhost",
+            "203.0.113.5",
+            "*.example.com",
+            "example.com.",
+            "-a.example.com",
+            "a b.example.com",
+            "https://example.com",
+            "example.com:443",
+        ] {
+            assert!(!valid_domain(bad), "{bad}");
+        }
+    }
+}

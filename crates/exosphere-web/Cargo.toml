@@ -36,11 +36,14 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 hyper-util = { version = "0.1", features = ["server-auto", "tokio", "service"] }
 tower = { version = "0.5", default-features = false }
 tokio-util = { version = "0.7", features = ["io"] }
+instant-acme = { version = "0.8", default-features = false, features = ["ring", "hyper-rustls", "rcgen"] }
+x509-parser = "0.18"
 
 [dev-dependencies]
-rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
 futures-util = "0.3.34"
 tempfile = "3.27.0"
 tokio-tungstenite = "0.29.0"
 zip = { version = "9", default-features = false }
 tower = { version = "0.5.3", features = ["util"] }
+base64 = "0.22"

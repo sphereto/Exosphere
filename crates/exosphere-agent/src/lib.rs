@@ -27,8 +27,9 @@ pub use accounts::{platform_accounts, Accounts, MemoryAccounts};
 #[cfg(windows)]
 pub use firewall::NetshFirewall;
 pub use firewall::{
-    is_exosphere_rule, netsh_add, netsh_add_panel, netsh_delete, netsh_show, platform_firewall,
-    Firewall, FirewallError, MemoryFirewall, UnsupportedFirewall, PANEL_RULE,
+    is_exosphere_rule, netsh_add, netsh_add_panel, netsh_add_panel_http, netsh_delete, netsh_show,
+    platform_firewall, Firewall, FirewallError, MemoryFirewall, UnsupportedFirewall,
+    PANEL_HTTP_RULE, PANEL_RULE,
 };
 pub use keyfile::{create_or_load_key, is_sid, load_key};
 pub use launch::quote;

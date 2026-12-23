@@ -8,8 +8,16 @@
 //!     [--memory-mib N --cpu-cores N --disk-gib N [--reserved-mib N]] \
 //!     [--data-dir C:\exo\servers [--java C:\java21\bin\java.exe] [--jar server.jar]] \
 //!     [--backups-dir C:\exo\backups] [--ports "25565-25599, 19132"] \
-//!     [--utc-offset +08:00]
+//!     [--utc-offset +08:00] \
+//!     [--tls-cert chain.pem --tls-key key.pem] \
+//!     [--acme-domain panel.example.com --acme-accept-terms [--acme-staging]]
 //!
+//! `--acme-domain` gets and renews a certificate from Let's Encrypt (see
+//! docs/HTTPS.md). `--acme-accept-terms` says you accept its subscriber
+//! agreement; nothing is ordered without it. `--acme-staging` uses the test
+//! authority, whose certificates browsers do not trust. `--acme-directory`,
+//! `--acme-ca` and `--acme-http` point at another authority, its root and the
+//! address the check is answered on (default 0.0.0.0:80).
 //! `--data-dir` turns on running servers: each gets a folder there. INTERIM:
 //! servers then run under the panel's own account (see docs/AGENT.md).
 //! `--stop-on-stdin` is how the panel service asks for a stop (see
@@ -27,8 +35,8 @@
 //! (UNVERIFIED on Windows, see docs/AGENT.md). Without it no port can be
 //! allocated.
 //! ```
-//! TLS is not built in yet. Until it is, keep the public listener on
-//! localhost, or put it behind a TLS reverse proxy that you run.
+//! Without HTTPS, keep the public listener on localhost, or put it behind a
+//! TLS reverse proxy that you run.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -37,13 +45,14 @@ use std::process::ExitCode;
 use exosphere_core::agent::PortPolicy;
 use exosphere_core::limits::HostBudget;
 use exosphere_store::{load_or_create_key, Auth, AuthConfig, Store};
-use exosphere_web::{admin_router, public_router, shared, RuntimeConfig, WebConfig};
+use exosphere_web::{acme, admin_router, public_router, shared, RuntimeConfig, WebConfig};
 
 /// How long requests under way get to finish once a stop is asked for.
 const DRAIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 struct Args {
     tls: Option<(PathBuf, PathBuf)>,
+    acme: Option<acme::Settings>,
     agent_service: bool,
     stop_on_stdin: bool,
     db: PathBuf,
@@ -57,6 +66,9 @@ fn parse_args() -> Result<Args, String> {
     let mut agent_service = false;
     let mut stop_on_stdin = false;
     let (mut tls_cert, mut tls_key) = (None, None);
+    let (mut domain, mut accepted, mut use_staging) = (None::<String>, false, false);
+    let (mut directory, mut root) = (None::<String>, None::<PathBuf>);
+    let mut challenge: SocketAddr = "0.0.0.0:80".parse().unwrap();
     let mut db = None;
     let mut key = None;
     let mut public: SocketAddr = "127.0.0.1:8080".parse().unwrap();
@@ -78,6 +90,18 @@ fn parse_args() -> Result<Args, String> {
             "--stop-on-stdin" => stop_on_stdin = true,
             "--tls-cert" => tls_cert = Some(PathBuf::from(value()?)),
             "--tls-key" => tls_key = Some(PathBuf::from(value()?)),
+            "--acme-domain" => {
+                let name = value()?.to_ascii_lowercase();
+                if !exosphere_core::valid_domain(&name) {
+                    return Err("--acme-domain is a domain name such as panel.example.com".into());
+                }
+                domain = Some(name);
+            }
+            "--acme-accept-terms" => accepted = true,
+            "--acme-staging" => use_staging = true,
+            "--acme-directory" => directory = Some(value()?),
+            "--acme-ca" => root = Some(PathBuf::from(value()?)),
+            "--acme-http" => challenge = value()?.parse().map_err(|_| "bad --acme-http address")?,
             "--contact" => {
                 let contact = value()?;
                 if !exosphere_core::valid_contact(&contact) {
@@ -154,7 +178,37 @@ fn parse_args() -> Result<Args, String> {
         (None, None) => None,
         _ => return Err("--tls-cert and --tls-key go together".into()),
     };
+    let acme = match domain {
+        None if accepted || use_staging || directory.is_some() || root.is_some() => {
+            return Err("the --acme options need --acme-domain".into())
+        }
+        None => None,
+        Some(_) if tls.is_some() => {
+            return Err("give either --acme-domain or --tls-cert and --tls-key".into())
+        }
+        Some(_) if !accepted => {
+            return Err("--acme-domain needs --acme-accept-terms: you accept the authority's subscriber agreement (https://letsencrypt.org/repository/)".into())
+        }
+        Some(domain) => {
+            cfg.secure_cookies = true;
+            let directory = directory.unwrap_or_else(|| {
+                if use_staging {
+                    acme::staging()
+                } else {
+                    acme::production()
+                }
+            });
+            Some(acme::Settings {
+                domain,
+                directory,
+                root,
+                http: challenge,
+                folder: db.parent().unwrap_or(std::path::Path::new("")).join("acme"),
+            })
+        }
+    };
     Ok(Args {
+        acme,
         tls,
         agent_service,
         stop_on_stdin,
@@ -216,7 +270,10 @@ async fn run() -> Result<(), String> {
             cert.clone(),
             key.clone(),
         )?),
-        None => None,
+        None => args
+            .acme
+            .as_ref()
+            .map(|a| exosphere_web::tls::Certificate::waiting(a.certificate_file(), a.key_file())),
     };
     let scheme = if certificate.is_some() {
         "https"
@@ -269,7 +326,15 @@ async fn run() -> Result<(), String> {
         });
     }
     let public_app = public_router(shared.clone());
-    if let Some(c) = &certificate {
+    if let (Some(settings), Some(c)) = (&args.acme, &certificate) {
+        if !c.ready() {
+            eprintln!(
+                "note: no certificate yet for {}; the public door answers once there is one",
+                settings.domain
+            );
+        }
+        tokio::spawn(acme::run(settings.clone(), c.clone()));
+    } else if let Some(c) = &certificate {
         tokio::spawn(c.clone().watch(std::time::Duration::from_secs(300)));
     }
     let serve_public = async {

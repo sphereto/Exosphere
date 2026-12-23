@@ -77,7 +77,7 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
 - **Web UI:** sign-in, two-factor, the server list, console, files, editor, startup, backups, network, schedules, users, players, activity, settings, account and new server (admin door) are at `/`; invite and reset links work. Other pages are not wired yet.
 - **Not built yet:** the elevated agent that creates per-server Windows
   accounts (agent `StartProcess` and the other commands), NTFS quotas,
-  domain/ACME and built-in TLS, host metrics and other
+  host metrics and other
   server routes, the production UI. Power, console, Startup, Files, Players,
   Settings, Network, Activity, Backups and Schedules routes exist but run servers under the panel's own
   account for now: see `docs/API.md`. Firewall rules for allocated ports are

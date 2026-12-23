@@ -36,6 +36,8 @@ struct Options {
     panel_exe: Option<PathBuf>,
     /// Open this port in Windows Firewall for the panel.
     open_port: Option<u16>,
+    /// Also open this one, for the certificate check.
+    open_http_port: Option<u16>,
     /// Certificate and key for the panel's HTTPS, copied into its own folder.
     tls: Option<(PathBuf, PathBuf)>,
 }
@@ -45,6 +47,7 @@ fn options(args: &[String], sid_required: bool) -> Result<Options> {
     let mut runtimes = Vec::new();
     let (mut state_dir, mut grants, mut panel_exe) = (None, Vec::new(), None);
     let (mut open_port, mut tls_cert, mut tls_key) = (None, None, None);
+    let mut open_http_port = None;
     for pair in args.chunks(2) {
         let [name, value] = pair else {
             return Err(format!("{} needs a value", pair[0]).into());
@@ -59,6 +62,10 @@ fn options(args: &[String], sid_required: bool) -> Result<Options> {
             "--open-port" => {
                 let port = value.parse::<u16>().ok().filter(|p| *p > 0);
                 open_port = Some(port.ok_or("--open-port is a port number, 1 to 65535")?);
+            }
+            "--open-http-port" => {
+                let port = value.parse::<u16>().ok().filter(|p| *p > 0);
+                open_http_port = Some(port.ok_or("--open-http-port is a port number, 1 to 65535")?);
             }
             "--tls-cert" => tls_cert = Some(std::path::absolute(value)?),
             "--tls-key" => tls_key = Some(std::path::absolute(value)?),
@@ -91,6 +98,7 @@ fn options(args: &[String], sid_required: bool) -> Result<Options> {
         grants,
         panel_exe,
         open_port,
+        open_http_port,
         tls,
     })
 }
@@ -344,6 +352,13 @@ fn install_panel(args: &[String]) -> Result {
             };
             eprintln!(
                 "exosphere-agent: the panel is installed, but Windows Firewall was not opened for port {port} ({why}). Allow TCP port {port} yourself to let other PCs in."
+            );
+        }
+    }
+    if let Some(port) = o.open_http_port {
+        if NetshFirewall::open_panel_http(port).is_err() {
+            eprintln!(
+                "exosphere-agent: Windows Firewall was not opened for port {port}. Allow TCP port {port} yourself, or no certificate can be issued."
             );
         }
     }

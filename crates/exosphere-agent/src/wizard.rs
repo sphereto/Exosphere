@@ -35,6 +35,9 @@ pub struct Plan {
     pub open_firewall: bool,
     /// Certificate and private key (PEM files) for HTTPS on the public door.
     pub tls: Option<(PathBuf, PathBuf)>,
+    /// Domain to get a Let's Encrypt certificate for, set only once its terms
+    /// were accepted. Never together with `tls`.
+    pub acme: Option<String>,
     /// A website or email address, which PaperMC requires of whoever downloads
     /// Paper. Without it the panel does not offer Paper.
     pub contact: Option<String>,
@@ -59,6 +62,7 @@ pub fn suggest(m: &Machine) -> Plan {
         admin: "127.0.0.1:8745".into(),
         open_firewall: false,
         tls: None,
+        acme: None,
         contact: None,
     }
 }
@@ -124,7 +128,8 @@ fn reaches_others(addr: &str) -> bool {
 }
 
 pub fn describe(p: &Plan) -> String {
-    let scheme = if p.tls.is_some() { "https" } else { "http" };
+    let https = p.tls.is_some() || p.acme.is_some();
+    let scheme = if https { "https" } else { "http" };
     let mut text = format!(
         "  Servers folder   {}\n  Memory for servers  {} MiB (the PC keeps {} MiB)\n  CPU cores        {}\n  Disk             {} GiB\n  Java             {}\n  Users open       {scheme}://{}\n  Administrator    http://{} (this PC only)\n",
         p.data_root.display(),
@@ -139,9 +144,19 @@ pub fn describe(p: &Plan) -> String {
     if let Some((cert, _)) = &p.tls {
         text += &format!("  HTTPS            certificate {}\n", cert.display());
     }
-    if let (true, Some(port)) = (p.open_firewall, port_of(&p.public)) {
+    if let Some(domain) = &p.acme {
         text += &format!(
-            "  Firewall         opens port {port} for other PCs (private and domain networks)\n"
+            "  HTTPS            free certificate from Let's Encrypt for {domain}; port 80 must reach this PC\n"
+        );
+    }
+    if let (true, Some(port)) = (p.open_firewall, port_of(&p.public)) {
+        let check = if p.acme.is_some() {
+            " and port 80 for the certificate check"
+        } else {
+            ""
+        };
+        text += &format!(
+            "  Firewall         opens port {port} for other PCs{check} (private and domain networks)\n"
         );
     }
     text
@@ -281,7 +296,7 @@ pub fn ask(mut p: Plan, input: &mut impl BufRead, out: &mut impl Write) -> io::R
             .map(|_| s.to_string())
             .map_err(|_| "such as 127.0.0.1:8080, or 0.0.0.0:8080 to let others in".into())
     })?;
-    (p.open_firewall, p.tls) = (false, None);
+    (p.open_firewall, p.tls, p.acme) = (false, None, None);
     // Both questions matter only when other PCs can connect at all.
     if let (true, Some(port)) = (reaches_others(&p.public), port_of(&p.public)) {
         p.open_firewall = field(
@@ -291,6 +306,35 @@ pub fn ask(mut p: Plan, input: &mut impl BufRead, out: &mut impl Write) -> io::R
             "yes",
             yes_no,
         )?;
+        let domain = field(
+            i,
+            o,
+            "Domain name pointing here, for a free Let's Encrypt HTTPS certificate (empty to skip)",
+            "",
+            |s| {
+                let s = s.to_ascii_lowercase();
+                if s.is_empty() {
+                    Ok(None)
+                } else if exosphere_core::valid_domain(&s) {
+                    Ok(Some(s))
+                } else {
+                    Err("a name such as panel.example.com, without http:// or a port".into())
+                }
+            },
+        )?;
+        if let Some(domain) = domain {
+            let accepted = field(
+                i,
+                o,
+                "Do you accept Let's Encrypt's terms, at https://letsencrypt.org/repository/ (yes/no)",
+                "no",
+                yes_no,
+            )?;
+            p.acme = accepted.then_some(domain);
+        }
+        if p.acme.is_some() {
+            return ask_contact(p, i, o);
+        }
         let cert = field(
             i,
             o,
@@ -315,6 +359,10 @@ pub fn ask(mut p: Plan, input: &mut impl BufRead, out: &mut impl Write) -> io::R
             p.tls = Some((cert, key));
         }
     }
+    ask_contact(p, i, o)
+}
+
+fn ask_contact(mut p: Plan, i: &mut impl BufRead, o: &mut impl Write) -> io::Result<Plan> {
     p.contact = field(
         i,
         o,
@@ -357,6 +405,9 @@ pub fn install_args(p: &Plan, panel_exe: &Path) -> Vec<String> {
     if let (true, Some(port)) = (p.open_firewall, port_of(&p.public)) {
         args.extend(["--open-port".into(), port.to_string()]);
     }
+    if p.open_firewall && p.acme.is_some() {
+        args.extend(["--open-http-port".into(), "80".into()]);
+    }
     if let Some((cert, key)) = &p.tls {
         args.extend([
             "--tls-cert".into(),
@@ -393,6 +444,13 @@ pub fn panel_args(p: &Plan) -> Vec<String> {
     }
     if let Some(ports) = &p.ports {
         args.extend(["--ports".into(), ports.clone()]);
+    }
+    if let Some(domain) = &p.acme {
+        args.extend([
+            "--acme-domain".into(),
+            domain.clone(),
+            "--acme-accept-terms".into(),
+        ]);
     }
     if let Some(contact) = &p.contact {
         args.extend(["--contact".into(), contact.clone()]);
@@ -435,7 +493,7 @@ mod tests {
         let mut out = Vec::new();
         // Folder: kept. Memory: "lots" is refused, then 4096. Rest: kept, the
         // firewall question included, and no certificate.
-        let answers = "\nlots\n4096\n\n\n\n\n0.0.0.0:9000\n\n\n\n";
+        let answers = "\nlots\n4096\n\n\n\n\n0.0.0.0:9000\n\n\n\n\n";
         let p = ask(suggest(&machine()), &mut answers.as_bytes(), &mut out).unwrap();
         assert_eq!(p.memory_mib, 4096);
         assert_eq!(p.cpu_cores, 8);
@@ -491,7 +549,7 @@ mod tests {
         // is refused, then the real one. Key: the certificate is refused, then
         // the real one.
         let answers = format!(
-            "{KEEP}0.0.0.0:443\nno\n{}\n{}\n{}\n{}\n{}\n\n",
+            "{KEEP}0.0.0.0:443\nno\n\n{}\n{}\n{}\n{}\n{}\n\n",
             notes.display(),
             dir.path().join("missing.pem").display(),
             cert.display(),
@@ -528,6 +586,34 @@ mod tests {
         assert!(describe(&p).contains("opens port 8443"));
         assert_eq!(port_of("0.0.0.0:8443"), Some(8443));
         assert_eq!(port_of("nonsense"), None);
+    }
+
+    #[test]
+    fn a_free_certificate_needs_a_domain_and_a_yes_to_the_terms() {
+        // Firewall yes. An address is refused as a name; the name is taken in
+        // lower case; then the terms.
+        let answers = format!("{KEEP}0.0.0.0:443\nyes\n203.0.113.5\nPanel.Example.com\nyes\n\n");
+        let mut out = Vec::new();
+        let p = ask(suggest(&machine()), &mut answers.as_bytes(), &mut out).unwrap();
+        assert_eq!(p.acme.as_deref(), Some("panel.example.com"));
+        assert!(p.tls.is_none());
+        let args = install_args(&p, Path::new("/x/exosphere-panel.exe")).join(" ");
+        assert!(args.contains("--open-port 443") && args.contains("--open-http-port 80"));
+        assert!(args.contains("--acme-domain panel.example.com --acme-accept-terms"));
+        let shown = describe(&p);
+        assert!(shown.contains("https://0.0.0.0:443") && shown.contains("port 80"));
+
+        // Terms not accepted (the default): the certificate files are asked for.
+        let answers = format!("{KEEP}0.0.0.0:443\nyes\npanel.example.com\n\n\n\n");
+        let p = ask(
+            suggest(&machine()),
+            &mut answers.as_bytes(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert!(p.acme.is_none() && p.tls.is_none());
+        let args = install_args(&p, Path::new("/x/exosphere-panel.exe")).join(" ");
+        assert!(!args.contains("--acme") && !args.contains("--open-http-port"));
     }
 
     #[test]

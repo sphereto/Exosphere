@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - The `LICENSE` file (the unchanged AGPL-3.0 text).
+- Automatic HTTPS certificates from Let's Encrypt: `--acme-domain` with `--acme-accept-terms`, renewal without a restart, a staging option, a wizard question and a port 80 firewall rule. Off unless asked. Tested against a stand-in authority and by hand against Pebble, not against Let's Encrypt itself.
 
 ### Fixed
 - The build workflow asked cargo for a package called `exosphere-panel`, which does not exist. The package is `exosphere-web`; `exosphere-panel` is the program inside it.

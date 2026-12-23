@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod account_mail;
+pub mod acme;
 mod activity;
 mod backups;
 mod console;

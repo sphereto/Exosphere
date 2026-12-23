@@ -23,11 +23,12 @@ type Stamp = (Option<SystemTime>, Option<SystemTime>);
 pub struct Certificate {
     cert: PathBuf,
     key: PathBuf,
-    config: RwLock<Arc<ServerConfig>>,
+    /// `None` until a first certificate exists; connections are dropped till then.
+    config: RwLock<Option<Arc<ServerConfig>>>,
     seen: Mutex<Stamp>,
 }
 
-fn load(cert: &PathBuf, key: &PathBuf) -> Result<Arc<ServerConfig>, String> {
+pub(crate) fn load(cert: &PathBuf, key: &PathBuf) -> Result<Arc<ServerConfig>, String> {
     let chain: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(cert)
         .map_err(|e| format!("certificate {}: {e}", cert.display()))?
         .collect::<Result<_, _>>()
@@ -66,12 +67,39 @@ impl Certificate {
         Ok(Arc::new(Self {
             cert,
             key,
-            config: RwLock::new(config),
+            config: RwLock::new(Some(config)),
             seen: Mutex::new(seen),
         }))
     }
 
-    fn current(&self) -> Arc<ServerConfig> {
+    /// For files that are still to be made (see `acme`). Whatever usable pair
+    /// is already there is served meanwhile.
+    pub fn waiting(cert: PathBuf, key: PathBuf) -> Arc<Self> {
+        let config = load(&cert, &key).ok();
+        let seen = stamp(&cert, &key);
+        Arc::new(Self {
+            cert,
+            key,
+            config: RwLock::new(config),
+            seen: Mutex::new(seen),
+        })
+    }
+
+    /// Whether there is a certificate to serve.
+    pub fn ready(&self) -> bool {
+        self.current().is_some()
+    }
+
+    /// Reads the files now, whether or not their times changed.
+    pub fn reload(&self) -> Result<(), String> {
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        *seen = stamp(&self.cert, &self.key);
+        let config = load(&self.cert, &self.key)?;
+        *self.config.write().unwrap_or_else(|e| e.into_inner()) = Some(config);
+        Ok(())
+    }
+
+    fn current(&self) -> Option<Arc<ServerConfig>> {
         self.config
             .read()
             .unwrap_or_else(|e| e.into_inner())
@@ -88,7 +116,7 @@ impl Certificate {
         }
         *seen = now; // a broken pair is not retried until it changes again
         let config = load(&self.cert, &self.key)?;
-        *self.config.write().unwrap_or_else(|e| e.into_inner()) = config;
+        *self.config.write().unwrap_or_else(|e| e.into_inner()) = Some(config);
         Ok(true)
     }
 
@@ -139,7 +167,10 @@ pub async fn serve_until(
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         };
-        let acceptor = TlsAcceptor::from(certificate.current());
+        let Some(config) = certificate.current() else {
+            continue;
+        };
+        let acceptor = TlsAcceptor::from(config);
         let Ok(service) = make.call(peer).await;
         let stop = stop.clone();
         connections.spawn(async move {

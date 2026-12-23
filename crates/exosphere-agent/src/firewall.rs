@@ -100,16 +100,28 @@ pub fn netsh_add(rule: &str, port: u16, proto: Proto) -> Vec<String> {
 /// The one rule for the panel's own port. It is not a name
 /// `is_exosphere_rule` accepts, so no server command can reach it.
 pub const PANEL_RULE: &str = "Exosphere-panel";
+/// The second rule, for the certificate check on port 80. Something only
+/// listens there while the panel is ordering a certificate.
+pub const PANEL_HTTP_RULE: &str = "Exosphere-panel-http";
 
 /// Lets other PCs reach the panel's public port. Private and domain networks
 /// only: a PC that sits on a public network (a cafe, say) stays closed.
 pub fn netsh_add_panel(port: u16) -> Vec<String> {
+    netsh_add_private(PANEL_RULE, port)
+}
+
+/// As `netsh_add_panel`, for `PANEL_HTTP_RULE`.
+pub fn netsh_add_panel_http(port: u16) -> Vec<String> {
+    netsh_add_private(PANEL_HTTP_RULE, port)
+}
+
+fn netsh_add_private(rule: &str, port: u16) -> Vec<String> {
     args(&[
         "advfirewall",
         "firewall",
         "add",
         "rule",
-        &format!("name={PANEL_RULE}"),
+        &format!("name={rule}"),
         "dir=in",
         "action=allow",
         "enable=yes",
@@ -174,22 +186,38 @@ impl NetshFirewall {
         Self::run(&netsh_show(rule))
     }
 
-    /// Allows inbound TCP to the panel's port. Repeating replaces the rule.
+    /// Allows inbound TCP to the panel's port. Repeating replaces both of the
+    /// panel's rules, so call `open_panel_http` after this.
     pub fn open_panel(port: u16) -> Result<(), FirewallError> {
         Self::close_panel()?;
-        if Self::run(&netsh_add_panel(port))? {
+        Self::add(&netsh_add_panel(port))
+    }
+
+    /// Allows the certificate check in, on port 80.
+    pub fn open_panel_http(port: u16) -> Result<(), FirewallError> {
+        Self::remove(PANEL_HTTP_RULE)?;
+        Self::add(&netsh_add_panel_http(port))
+    }
+
+    /// Removes the panel's rules. One that is already gone is not an error.
+    pub fn close_panel() -> Result<(), FirewallError> {
+        Self::remove(PANEL_RULE)?;
+        Self::remove(PANEL_HTTP_RULE)
+    }
+
+    fn add(command: &[String]) -> Result<(), FirewallError> {
+        if Self::run(command)? {
             Ok(())
         } else {
             Err(FirewallError::Failed("netsh could not add the rule".into()))
         }
     }
 
-    /// Removes the panel's rule. One that is already gone is not an error.
-    pub fn close_panel() -> Result<(), FirewallError> {
-        if !Self::exists(PANEL_RULE)? {
+    fn remove(rule: &str) -> Result<(), FirewallError> {
+        if !Self::exists(rule)? {
             return Ok(());
         }
-        if Self::run(&netsh_delete(PANEL_RULE))? {
+        if Self::run(&netsh_delete(rule))? {
             Ok(())
         } else {
             Err(FirewallError::Failed(
@@ -352,6 +380,9 @@ mod tests {
     #[test]
     fn the_panel_rule_is_apart_from_the_server_rules() {
         assert!(!is_exosphere_rule(PANEL_RULE));
+        assert!(!is_exosphere_rule(PANEL_HTTP_RULE));
+        let http = netsh_add_panel_http(80).join(" ");
+        assert!(http.contains("name=Exosphere-panel-http") && http.contains("localport=80"));
         assert!(MemoryFirewall::new()
             .open(PANEL_RULE, 8080, Proto::Tcp)
             .is_err());
