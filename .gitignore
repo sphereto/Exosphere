@@ -16,3 +16,4 @@ Thumbs.db
 
 # Rust formatter backups
 **/*.rs.bk
+node_modules/

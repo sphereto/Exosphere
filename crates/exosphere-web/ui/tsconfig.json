@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"es2022","lib":["es2022","dom","dom.iterable"],"rootDir":"src","outDir":".","strict":false,"noEmitOnError":true,"newLine":"lf"},"include":["src"],"exclude":[]}

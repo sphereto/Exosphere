@@ -151,3 +151,14 @@ jobs:
           Start-Sleep -Seconds 2
           Get-Content $log
           if (-not (Select-String -Path $log -Pattern '^PASS' -Quiet)) { throw 'isolation selftest failed' }
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+        working-directory: crates/exosphere-web/ui
+      - run: git diff --exit-code -- crates/exosphere-web/ui

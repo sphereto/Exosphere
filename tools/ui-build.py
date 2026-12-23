@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuilds crates/exosphere-web/ui/{index.html,app.css} from the design export.
+"""Rebuilds crates/exosphere-web/ui/index.html from the design export.
 Usage: python3 tools/ui-build.py <folder with the .dc.html files>"""
 import pathlib, re, sys
 src = pathlib.Path(sys.argv[1])
@@ -7,8 +7,7 @@ out = pathlib.Path(__file__).parent.parent / "crates/exosphere-web/ui"
 read = lambda n: (src / f"{n}.dc.html").read_text()
 body = lambda n: read(n).split("</helmet>")[1].split("</x-dc>")[0]
 names = ["Servers", "Login", "TwoFactor", "Main", "Files", "Editor", "Startup", "BotStartup", "Backups", "Network", "Schedules", "Users", "Permissions", "Invite", "Reset", "Settings", "Activity", "Players", "Account", "NewServer"]  # each page has its own rules
-css = "\n".join(dict.fromkeys(line for n in names for line in read(n).split("<style>")[1].split("</style>")[0].strip().splitlines()))
-(out / "app.css").write_text(css + "\na.btn{display:inline-flex;align-items:center;text-decoration:none}td .btn{margin-left:8px}\n[hidden]{display:none!important}\n")
+# app.css is the design system, edited by hand (docs/DESIGN.md), not generated.
 servers = re.sub(r"<article.*</article>", "", body("Servers"), flags=re.S)  # no sample data
 pages = {"login": body("Login").replace(' value="alex.m"', ""), "code": body("TwoFactor"), "servers": servers}
 def clean(name, *cuts):
@@ -49,4 +48,4 @@ pages["newserver"] = blank("NewServer", field("sw"), (r'<div[^>]*role="group" ar
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Exosphere</title>'
     '<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div>'
     + "".join(f'<template id="{k}">{v}</template>' for k, v in pages.items())
-    + '<script src="/app.js"></script><script src="/manage.js"></script><script src="/people.js"></script><script src="/accounts.js"></script><script src="/more.js"></script><script src="/admin.js"></script><script src="/server.js"></script></body></html>\n')
+    + '<script src="/ds.js"></script><script src="/app.js"></script><script src="/manage.js"></script><script src="/people.js"></script><script src="/accounts.js"></script><script src="/more.js"></script><script src="/admin.js"></script><script src="/server.js"></script></body></html>\n')

@@ -1,0 +1,37 @@
+# Design system
+
+Dark and monochrome, taken from the design mockup.
+
+## Where things live
+
+- **Tokens:** the `:root` block of `crates/exosphere-web/ui/app.css`. Colour, type, spacing, radius, control size, shadow and motion values are defined there.
+- **Components:** the class rules under it, and typed builders in `ui/src/ds.ts` (`ds.button`, `ds.pill`, `ds.field`).
+
+## Components
+
+| Component | Variants | Use |
+|---|---|---|
+| Button `.btn` | `go` (primary), `danger`, `sm` | One primary per view. `danger` for actions that destroy. |
+| Pill `.pill` | `ok`, `warn`, `bad` | State, always written in words. |
+| Field `.fld` + `.inp` | | Every input has a label. |
+| Card `.card`, header `.ch`, body `.pad` | `.pane` (scrolls) | Grouping. Do not nest cards; use `.sub`. |
+| Table `.tbl`, tabs `.tabs`, chip `.chip` | | Lists, sections, filters. |
+
+## Layout
+
+`.wrap` (1280px at most) holds `.grid`: content plus a `--sidebar` column. Below 1100px it becomes one column; below 760px padding tightens.
+
+## Rules
+
+1. No raw colour outside `:root` (a test checks this). Use the space and radius tokens too.
+2. Every control keeps its focus ring, and touch screens get 44px targets.
+3. Motion uses `--fast` and `--ease`, and stops under reduced motion.
+4. To add a variant: use existing tokens, add the class, add it to `ds.ts` and this table.
+
+## TypeScript
+
+Edit `ui/src/`, then run `npm ci && npm run build` in `ui/`. Commit the compiled `.js`: building the panel needs only Rust. CI fails if the two differ. The compiler is not in strict mode yet.
+
+## Not yet moved over
+
+Older inline styles in `index.html` and in the scripts still carry their own values.
