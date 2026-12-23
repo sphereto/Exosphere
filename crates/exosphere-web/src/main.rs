@@ -326,6 +326,17 @@ async fn run() -> Result<(), String> {
         });
     }
     let public_app = public_router(shared.clone());
+    if certificate.is_some() {
+        let own = args.tls.as_ref().map(|(cert, _)| cert.clone());
+        let file = own.or_else(|| args.acme.as_ref().map(|a| a.certificate_file()));
+        if let Some(certificate) = file {
+            let domain = args.acme.as_ref().map(|a| a.domain.clone());
+            let _ = shared.public_tls.set(exosphere_web::PublicTls {
+                domain,
+                certificate,
+            });
+        }
+    }
     if let (Some(settings), Some(c)) = (&args.acme, &certificate) {
         if !c.ready() {
             eprintln!(

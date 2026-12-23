@@ -104,6 +104,10 @@ td .btn{margin-left:var(--space-3)}
 .dialog h2{margin:0 0 var(--space-5);font-size:var(--text-md);overflow-wrap:anywhere}
 .dialog .inp{width:100%;box-sizing:border-box}
 .dialog .row{display:flex;justify-content:flex-end;gap:var(--space-3);margin-top:var(--space-6)}
+.stack{display:flex;flex-direction:column;gap:var(--space-4)}
+.line{display:flex;justify-content:space-between;align-items:center;gap:var(--space-5);min-height:var(--control-sm);flex-wrap:wrap}
+.title{margin:0;font-size:var(--text-md)}
+.muted{margin:0;color:var(--text-muted);font-size:var(--text-sm)}
 .btn.danger{border-color:var(--danger);color:var(--danger)}
 .pill.warn{border-color:var(--warning);color:var(--warning)}
 .pill.bad{border-color:var(--danger);color:var(--danger)}

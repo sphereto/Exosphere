@@ -99,7 +99,7 @@ fn renew_at(not_before: i64, not_after: i64) -> i64 {
     not_before + (not_after - not_before).max(0) / 3 * 2
 }
 
-fn validity(pem: &[u8]) -> Option<(i64, i64)> {
+pub(crate) fn validity(pem: &[u8]) -> Option<(i64, i64)> {
     let (_, pem) = x509_parser::pem::parse_x509_pem(pem).ok()?;
     let cert = pem.parse_x509().ok()?;
     let v = cert.validity();

@@ -37,6 +37,9 @@ async function newServerPage() {
     const { users } = await api('/api/admin/users');
     show('newserver');
     globalTabs('Admin');
+    const settings = ds.button('Panel settings', 'secondary', true);
+    settings.onclick = () => location.hash = '!admin/settings';
+    $('.wrap > :first-child').append(settings);
     const radios = $$('input[type=radio]'), owner = $('#no'), types = ['java', 'bedrock', 'custom', 'custom'];
     owner.replaceChildren(...users.filter(u => !u.is_admin && !u.disabled).map(u => new Option(u.username, u.username)));
     for (const [id, start, text] of [['#rm', 4, v => v + ' GiB'], ['#rc', 2, v => v + (v > 1 ? ' cores' : ' core')], ['#rd', 20, v => v + ' GiB']]) {
@@ -52,4 +55,53 @@ async function newServerPage() {
             memory_mib: $('#rm').value * 1024, cpu_cores: Number($('#rc').value), disk_gib: Number($('#rd').value) });
         location.hash = id;
     });
+}
+async function panelSettingsPage() {
+    const d = await api('/api/admin/panel');
+    show('account');
+    globalTabs('Admin');
+    account();
+    const wrap = $('.wrap');
+    while (wrap.children.length > 1)
+        wrap.lastElementChild.remove();
+    const card = (title, ...body) => {
+        const c = el('section', 'card'), pad = el('div', 'pad stack');
+        pad.append(el('h2', 'title', title), ...body);
+        c.append(pad);
+        return c;
+    };
+    const line = (label, value) => {
+        const row = el('div', 'line');
+        row.append(el('span', '', label), value);
+        return row;
+    };
+    const name = el('input');
+    name.value = d.network_name;
+    name.maxLength = 40;
+    const need = el('input');
+    need.type = 'checkbox';
+    need.checked = d.require_2fa;
+    const needLabel = el('label', 'line');
+    needLabel.append(el('span', '', 'Require two-factor authentication for all users'), need);
+    const certificate = !d.https ? ds.pill('No HTTPS', 'warn')
+        : d.expired ? ds.pill('Expired', 'bad')
+            : d.expires ? ds.pill('Valid until ' + new Date(d.expires * 1000).toLocaleDateString(), 'ok')
+                : ds.pill('Waiting for a certificate', 'warn');
+    const save = ds.button('Save changes', 'primary'), status = el('p', 'muted');
+    status.setAttribute('role', 'status');
+    save.onclick = async () => {
+        save.disabled = true;
+        try {
+            await api('/api/admin/panel', { network_name: name.value, require_2fa: need.checked });
+            document.title = name.value.trim() || 'Exosphere';
+            status.textContent = 'Saved';
+        }
+        catch (e) {
+            status.textContent = e.message;
+        }
+        save.disabled = false;
+    };
+    const back = ds.button('New server', 'secondary', true);
+    back.onclick = () => location.hash = '!admin';
+    wrap.append(back, card('Network and domain', ds.field('Network name', name), line('Domain', el('span', 'mono', d.domain || 'Not managed by the panel')), line('Certificate', certificate), el('p', 'muted', 'The domain and certificate are chosen when the panel is installed.')), card('Admin access', el('p', 'muted', 'Admin pages answer on this PC only. People on the internet never see them.')), card('Security', needLabel, el('p', 'muted', 'Users without it set up are asked at their next sign-in.')), save, status);
 }

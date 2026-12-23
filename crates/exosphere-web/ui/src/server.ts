@@ -110,9 +110,10 @@ async function edit(s, path) {
 }
 async function route() {
   me = await api('/api/me');
+  document.title = me.network_name || 'Exosphere';
   if (location.hash.startsWith('#!')) {
     const page = location.hash.slice(2);
-    return page === 'account' ? accountPage() : page.startsWith('admin') && me.is_admin ? newServerPage() : servers();
+    return page === 'account' ? accountPage() : page === 'admin/settings' && me.is_admin ? panelSettingsPage() : page.startsWith('admin') && me.is_admin ? newServerPage() : servers();
   }
   const [id, page, dir = ''] = location.hash.slice(1).split('/');
   if (!id) return servers();

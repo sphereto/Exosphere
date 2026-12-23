@@ -20,6 +20,7 @@ pub use activity::{
     MAX_PAGE as ACTIVITY_MAX_PAGE,
 };
 pub use allocations::{Allocation, MAX_ALLOCATIONS};
+pub use auth::REQUIRE_2FA;
 pub use auth::{
     AdminError, Auth, AuthConfig, EnrollStart, LoginError, LoginOutcome, ResetError, SessionError,
     SessionInfo, PENDING_SECONDS,

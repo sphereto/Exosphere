@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod account_mail;
+mod panel;
+pub use panel::PublicTls;
 pub mod acme;
 mod activity;
 mod backups;
@@ -110,6 +112,8 @@ pub struct WebConfig {
 
 pub struct Shared {
     auth: Mutex<Auth>,
+    /// Set once at startup when the public door serves HTTPS.
+    pub public_tls: std::sync::OnceLock<PublicTls>,
     now: Box<dyn Fn() -> u64 + Send + Sync>,
     mailer: Arc<dyn Mailer>,
     /// Creates server folders (and, later, accounts and firewall rules).
@@ -217,6 +221,7 @@ pub fn shared_with_agent(
     clock: impl Fn() -> u64 + Send + Sync + 'static,
 ) -> Arc<Shared> {
     Arc::new(Shared {
+        public_tls: Default::default(),
         auth: Mutex::new(auth),
         now: Box::new(clock),
         mailer,
@@ -378,6 +383,7 @@ fn build(st: AppState) -> Router {
         r = r
             .route("/api/setup", post(setup).get(setup_status))
             .route("/api/admin/host", get(metrics::host))
+            .route("/api/admin/panel", get(panel::get).post(panel::set))
             .route(
                 "/api/admin/users",
                 get(admin_list).post(account_mail::admin_user_create),
@@ -975,9 +981,12 @@ async fn enroll_confirm(
 async fn me(State(st): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
     let (_, info) = require_session(&st, &headers, false).await?;
     let u = info.user;
+    let network_name = with_auth(&st, |a, _| a.store().get_setting(panel::NAME))
+        .await?
+        .map_err(store_err)?;
     Ok(ok(
         StatusCode::OK,
-        json!({ "id": u.id, "username": u.username, "is_admin": u.is_admin, "totp_enabled": u.totp_enabled, "email": u.email, "csrf": info.csrf }),
+        json!({ "id": u.id, "username": u.username, "is_admin": u.is_admin, "totp_enabled": u.totp_enabled, "email": u.email, "csrf": info.csrf, "network_name": network_name }),
     ))
 }
 

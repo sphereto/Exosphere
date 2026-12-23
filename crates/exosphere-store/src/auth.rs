@@ -20,6 +20,9 @@ pub const PENDING_SECONDS: u64 = 300;
 /// `last_seen` is only rewritten when it is at least this old, to save writes.
 const TOUCH_EVERY: u64 = 60;
 
+/// Setting that makes every account set up two-step sign-in (`"1"` is on).
+pub const REQUIRE_2FA: &str = "require_2fa";
+
 #[derive(Debug, Clone)]
 pub struct AuthConfig {
     /// Host administrators must use 2FA. Leave this on.
@@ -278,7 +281,9 @@ impl Auth {
         let uid = row.user.id;
         let stage = if row.user.totp_enabled {
             "totp"
-        } else if row.user.is_admin && self.cfg.require_admin_2fa {
+        } else if (row.user.is_admin && self.cfg.require_admin_2fa)
+            || self.store.get_setting(REQUIRE_2FA)?.as_deref() == Some("1")
+        {
             "enroll"
         } else {
             "full"
