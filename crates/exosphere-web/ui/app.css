@@ -99,6 +99,11 @@ body{margin:0}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
 td .btn{margin-left:var(--space-3)}
 [hidden]{display:none!important}
+.dialog{width:min(420px,calc(100vw - var(--space-8)));box-sizing:border-box;padding:var(--space-7);color:var(--text)}
+.dialog::backdrop{background:color-mix(in srgb,var(--bg) 75%,transparent)}
+.dialog h2{margin:0 0 var(--space-5);font-size:var(--text-md);overflow-wrap:anywhere}
+.dialog .inp{width:100%;box-sizing:border-box}
+.dialog .row{display:flex;justify-content:flex-end;gap:var(--space-3);margin-top:var(--space-6)}
 .btn.danger{border-color:var(--danger);color:var(--danger)}
 .pill.warn{border-color:var(--warning);color:var(--warning)}
 .pill.bad{border-color:var(--danger);color:var(--danger)}

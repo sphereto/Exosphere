@@ -9,7 +9,7 @@ async function settingsPage(s) {
   $$('.col .row').forEach(row => { if ($('span', row).textContent === 'Server ID') $('.mono', row).textContent = s.id; else row.hidden = true; });
   reinstall.previousElementSibling.textContent = 'Reinstalling stops the server and repairs its folder. Your files are not changed.';
   reinstall.closest('.card').hidden = !can('reinstall');
-  reinstall.onclick = () => confirm(`Reinstall ${s.name}? The server is stopped first.`)
+  reinstall.onclick = async () => await ds.confirm(`Reinstall ${s.name}? The server is stopped first.`)
     && api(`/api/servers/${s.id}/reinstall`, {}).then(() => reinstall.textContent = 'Reinstall started', fail);
 }
 async function activityPage(s) {
@@ -63,10 +63,10 @@ async function playersPage(s, chosen?) {
   submit(add, async () => {
     $('#err')?.remove();
     const body: any = { list, name: name.value.trim() };
-    if (list === 'permissions') { body.id = body.name; body.permission = prompt('visitor, member or operator', 'member'); if (!body.permission) return; }
+    if (list === 'permissions') { body.id = body.name; body.permission = await ds.ask('visitor, member or operator', 'member'); if (!body.permission) return; }
     try { await api(base + '/add', body); } catch (e) {
       if (!e.message.includes('UUID')) throw e; // the panel cannot look names up yet
-      body.id = prompt(`This server checks accounts online. Paste the UUID for ${body.name}`);
+      body.id = await ds.ask(`This server checks accounts online. Paste the UUID for ${body.name}`);
       if (!body.id) return;
       await api(base + '/add', body);
     }
@@ -75,6 +75,6 @@ async function playersPage(s, chosen?) {
   for (const p of d.lists[list]) {
     const x = p.detail, who = p.name || p.id;
     cells(who, x.created || '—', x.source || x.permission || (x.level ? 'level ' + x.level : '—'),
-      may ? button('Remove', () => confirm(`Remove ${who}?`) && api(base + '/remove', { list, name: who }).then(() => playersPage(s, list)).catch(fail)) : '');
+      may ? button('Remove', async () => await ds.confirm(`Remove ${who}?`) && api(base + '/remove', { list, name: who }).then(() => playersPage(s, list)).catch(fail)) : '');
   }
 }

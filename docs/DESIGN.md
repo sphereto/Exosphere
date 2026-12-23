@@ -15,6 +15,7 @@ Dark and monochrome, taken from the design mockup.
 | Pill `.pill` | `ok`, `warn`, `bad` | State, always written in words. |
 | Field `.fld` + `.inp` | | Every input has a label. |
 | Card `.card`, header `.ch`, body `.pad` | `.pane` (scrolls) | Grouping. Do not nest cards; use `.sub`. |
+| Dialog `.dialog` | `ds.confirm`, `ds.ask` | Every confirmation and short question. Never the browser popups. |
 | Table `.tbl`, tabs `.tabs`, chip `.chip` | | Lists, sections, filters. |
 
 ## Layout

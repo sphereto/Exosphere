@@ -32,7 +32,7 @@ async function schedulesPage(s, chosen) {
     panel(x.name + ' · tasks', ...steps, ...(may ? [...form.nodes,
       button('Add task', () => save(x, { tasks: [...x.tasks, form.read()] })),
       button(x.enabled ? 'Pause' : 'Resume', () => save(x, { enabled: !x.enabled })),
-      button('Delete schedule', () => confirm(`Delete ${x.name}?`) && send(`/${x.id}/delete`, {}))] : []));
+      button('Delete schedule', async () => await ds.confirm(`Delete ${x.name}?`) && send(`/${x.id}/delete`, {}))] : []));
   };
   create.hidden = !may;
   create.onclick = () => {
@@ -65,7 +65,7 @@ async function usersPage(s) {
     submit(go, async () => {
       $('#err')?.remove();
       const picked = boxes.filter(b => b.box.checked), risky = picked.some(b => b.p.high_impact);
-      if (risky && !confirm('High impact permissions can let this person run programs on this PC. Grant them?')) return;
+      if (risky && !await ds.confirm('High impact permissions can let this person run programs on this PC. Grant them?')) return;
       const body = { permissions: picked.map(b => b.p.key), confirm_high_impact: risky };
       await api(base + (member ? '/members' : '/invites'), { ...body, ...(member ? { username: who.value } : { email: who.value }) });
       await usersPage(s);
@@ -75,7 +75,7 @@ async function usersPage(s) {
   for (const m of members) {
     const count = el('span', '', `${m.permissions.length} permissions`); count.title = m.permissions.join(', ');
     cells(m.username, count, when(m.created_at), '—', [button('Edit', () => form(m)),
-      button('Remove', () => confirm(`Remove ${m.username}?`) && run(api(`${base}/members/${m.user_id}/remove`, {})))]);
+      button('Remove', async () => await ds.confirm(`Remove ${m.username}?`) && run(api(`${base}/members/${m.user_id}/remove`, {})))]);
   }
   for (const i of invites) cells(i.email, el('span', 'pill', 'Invited'), when(i.created_at), '—', button('Revoke', () => run(api(`${base}/invites/${i.id}/revoke`, {}))));
   form();

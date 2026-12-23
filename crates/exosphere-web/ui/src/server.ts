@@ -63,11 +63,11 @@ async function filesPage(s, dir) {
   $('.ch .mono').textContent = dir ? `${s.id} / ${dir}` : s.id;
   const [newFile, newDir, upload] = $$('.ch .btn');
   [newFile, newDir, upload].forEach(b => b.hidden = !can('files.write'));
-  newFile.onclick = () => { const n = prompt('File name'); if (n) taken(n) ? fail(new Error('That name is already used')) : run(api(fileApi(s, join(n), '/content'), new Blob([]))); };
-  newDir.onclick = () => { const n = prompt('Folder name'); if (n) run(api(base + '/mkdir', { path: join(n) })); };
+  newFile.onclick = async () => { const n = await ds.ask('File name'); if (n) taken(n) ? fail(new Error('That name is already used')) : run(api(fileApi(s, join(n), '/content'), new Blob([]))); };
+  newDir.onclick = async () => { const n = await ds.ask('Folder name'); if (n) run(api(base + '/mkdir', { path: join(n) })); };
   upload.onclick = () => {
     const pick = Object.assign(el('input'), { type: 'file' });
-    pick.onchange = () => { const f = pick.files[0]; if (!taken(f.name) || confirm(`Replace ${f.name}?`)) run(api(fileApi(s, join(f.name), '/content'), f)); };
+    pick.onchange = async () => { const f = pick.files[0]; if (!taken(f.name) || await ds.confirm(`Replace ${f.name}?`)) run(api(fileApi(s, join(f.name), '/content'), f)); };
     pick.click();
   };
   const row = (name, isDir, size, when, open) => {
@@ -85,8 +85,8 @@ async function filesPage(s, dir) {
       () => e.is_dir ? go(path) : can('files.read') && edit(s, path).catch(fail));
     const button = (text, perm, fn) => { const b = el('button', 'btn sm', text); b.type = 'button'; b.onclick = fn; if (can(perm)) acts.append(b); };
     if (!e.is_dir && can('files.read')) { const a = el('a', 'btn sm', 'Download'); a.href = fileApi(s, path, '/download'); acts.append(a); }
-    button('Rename', 'files.write', () => { const n = prompt('New name', e.name); if (n && n !== e.name) run(api(base + '/rename', { from: path, to: join(n) })); });
-    button('Delete', 'files.delete', () => confirm(`Delete ${e.name}${e.is_dir ? ' and everything in it' : ''}?`) && run(api(base + '/delete', { path })));
+    button('Rename', 'files.write', async () => { const n = await ds.ask('New name', e.name); if (n && n !== e.name) run(api(base + '/rename', { from: path, to: join(n) })); });
+    button('Delete', 'files.delete', async () => await ds.confirm(`Delete ${e.name}${e.is_dir ? ' and everything in it' : ''}?`) && run(api(base + '/delete', { path })));
   }
 }
 const sizeText = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GiB' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
@@ -99,7 +99,7 @@ async function edit(s, path) {
   $('.ch .mono').textContent = path; text.value = content; text.oninput = count; count();
   $$('.row > span')[0].textContent = 'UTF-8 · ' + (crlf ? 'CRLF' : 'LF');
   const saved = text.value, [cancel, save] = $$('.ch .btn');
-  cancel.onclick = () => (text.value === save.dataset.saved || confirm('Discard your changes?')) && route().catch(fail);
+  cancel.onclick = async () => (text.value === save.dataset.saved || await ds.confirm('Discard your changes?')) && route().catch(fail);
   save.dataset.saved = saved; save.hidden = text.readOnly = !s.permissions.includes('files.write');
   submit(save, async () => {
     const now = text.value;
@@ -118,8 +118,9 @@ async function route() {
   if (!id) return servers();
   const s = (await api('/api/servers')).servers.find(x => x.id === id);
   if (!s) { location.hash = ''; return; }
-  const other = { startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage, settings: settingsPage, activity: activityPage, players: playersPage }[page];
-  if (other) return (other as (s: any) => unknown)(s);
+  const other = { startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage, settings: settingsPage, activity: activityPage, players: playersPage };
+  const sub = Object.hasOwn(other, page ?? '') ? other[page] : undefined;
+  if (sub) return (sub as (s: any) => unknown)(s);
   return page === 'files' ? filesPage(s, decodeURIComponent(dir)) : consolePage(s);
 }
 // A new emailed link in the same tab only changes the part after #, so load it afresh.

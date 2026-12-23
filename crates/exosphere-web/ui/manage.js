@@ -26,8 +26,8 @@ async function backupsPage(s) {
     const act = (path, body = {}) => api(base + path, body).then(() => route()).catch(fail);
     const create = $('.ch .btn.go');
     create.hidden = !can('create');
-    create.onclick = () => {
-        const name = prompt('Backup name (optional)');
+    create.onclick = async () => {
+        const name = await ds.ask('Backup name (optional)');
         if (name === null)
             return;
         create.disabled = true;
@@ -47,11 +47,11 @@ async function backupsPage(s) {
             acts.push(a);
         }
         if (can('restore'))
-            acts.push(button('Restore', () => confirm(`Restore ${b.name}? Current files are replaced.`) && act(path + '/restore')));
+            acts.push(button('Restore', async () => await ds.confirm(`Restore ${b.name}? Current files are replaced.`) && act(path + '/restore')));
         if (can('delete')) {
             acts.push(button(b.locked ? 'Unlock' : 'Lock', () => act(path + '/lock', { locked: !b.locked })));
             if (!b.locked)
-                acts.push(button('Delete', () => confirm(`Delete ${b.name}?`) && act(path + '/delete')));
+                acts.push(button('Delete', async () => await ds.confirm(`Delete ${b.name}?`) && act(path + '/delete')));
         }
         const sum = el('span', 'mono', b.sha256.slice(0, 4) + '…' + b.sha256.slice(-4));
         sum.title = b.sha256;
@@ -68,18 +68,18 @@ async function networkPage(s) {
     count.textContent = `${d.allocations.length} of ${d.limit}`;
     const add = $('.ch .btn.go');
     add.hidden = !me.is_admin;
-    add.onclick = () => {
-        const n = prompt('Port number');
+    add.onclick = async () => {
+        const n = await ds.ask('Port number');
         if (!n)
             return;
-        const notes = prompt('Notes (optional)');
+        const notes = await ds.ask('Notes (optional)');
         if (notes !== null)
             act('', { port: Number(n), notes: notes || null });
     };
     for (const a of d.allocations) {
         const key = { port: a.port, proto: a.proto }, pill = a.primary && el('span', 'pill ok', 'Primary');
         const acts = !me.is_admin ? [] : [...(a.primary ? [] : [button('Make primary', () => act('/primary', key))]),
-            button('Remove', () => confirm(`Remove port ${a.port}?`) && act('/remove', key))];
+            button('Remove', async () => await ds.confirm(`Remove port ${a.port}?`) && act('/remove', key))];
         cells('—', `${a.port} ${a.proto}`, a.alias || '—', [pill || '', a.notes ? ' ' + a.notes : ''], acts);
     }
 }
