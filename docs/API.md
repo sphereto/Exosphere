@@ -488,10 +488,14 @@ kept as `server.jar.previous`.
 |---|---|---|
 | `GET /api/admin/software` | admin door | `{software: [{id, name, available}], eula}`. Paper is not `available` without `--contact` |
 | `GET /api/admin/software/{id}/versions?snapshots=true` | admin door | `{versions: [{id, kind}]}`, newest first, `kind` is `release` or `snapshot`; the list is kept for ten minutes |
-| `POST /api/admin/servers/{id}/software` `{software, version, accept_eula}` | admin door + CSRF | `accept_eula` must be true: show the person the EULA link and let them tick it; the panel then writes `eula=true`. `409` while the server runs or another install of it is under way; `400` for a server that is not Java; `422` for a version that does not exist, has no server, or (Paper) has no stable build; `502` when the publisher cannot be reached or the file is wrong. The answer has `version`, `build` (Paper), `file`, `size`, `sha256`, `replaced_previous` and, from Mojang, `java_major` (the Java that version needs) |
+| `POST /api/admin/servers/{id}/software` `{software, version, accept_eula}` | admin door + CSRF | `accept_eula` must be true: show the person the EULA link and let them tick it; the panel then writes `eula=true`. `409` while the server runs or is busy (another install, a reinstall, a restore or a backup). The server cannot be started until the install ends; `400` for a server that is not Java; `422` for a version that does not exist, has no server, or (Paper) has no stable build; `502` when the publisher cannot be reached or the file is wrong. The answer has `version`, `build` (Paper), `file`, `size`, `sha256`, `replaced_previous` and, from Mojang, `java_major` (the Java that version needs) |
 
 The request lasts as long as the download. **Paper** needs the contact:
 `exosphere-panel --contact https://your.site` (or an email address), which
 PaperMC requires in the `User-Agent` of every request; the setup wizard asks for
 it in advanced setup. Each install is written to the server's activity log.
+
+The panel does not write through links a server leaves in its folder: the
+temporary download replaces whatever is at its name, and an `eula.txt` that is a
+link is refused.
 

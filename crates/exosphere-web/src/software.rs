@@ -10,18 +10,16 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use exosphere_files::{FileError, FileLimits, FileRoot};
 use exosphere_software::{Error, Kind, Software};
 use exosphere_store::ServerKind;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::runtime::{begin_job, Job};
 use crate::{ok, parse, require_admin, server_err, store_err, with_auth, ApiError, AppState};
 
 const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
-
-fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 fn software_err(e: Error) -> ApiError {
     let status = match &e {
@@ -113,40 +111,14 @@ struct InstallBody {
     accept_eula: bool,
 }
 
-/// Held while a server's software is being installed, so a second install of
-/// the same server is turned away instead of writing over the first.
-struct Installing {
-    st: AppState,
-    server: String,
-}
-
-impl Installing {
-    fn begin(st: &AppState, server: &str) -> Result<Self, ApiError> {
-        if !lock(&st.shared.installing).insert(server.to_string()) {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "software is already being installed for this server",
-            ));
-        }
-        Ok(Self {
-            st: st.clone(),
-            server: server.to_string(),
-        })
-    }
-}
-
-impl Drop for Installing {
-    fn drop(&mut self) {
-        lock(&self.st.shared.installing).remove(&self.server);
-    }
-}
-
-/// Writes `eula=true`, keeping anything else already in the file.
-fn write_eula(folder: &FsPath) -> std::io::Result<()> {
-    let file = folder.join("eula.txt");
-    let old = match std::fs::read_to_string(&file) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+/// Writes `eula=true`, keeping anything else already in the file. The folder
+/// belongs to the server, so the file is reached through `exosphere-files`,
+/// which refuses links.
+fn write_eula(folder: &FsPath) -> Result<(), FileError> {
+    let root = FileRoot::new(folder.to_path_buf(), FileLimits::default())?;
+    let old = match root.read("eula.txt") {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(FileError::NotFound) => String::new(),
         Err(e) => return Err(e),
     };
     if old.lines().any(|l| l.trim() == "eula=true") {
@@ -161,7 +133,7 @@ fn write_eula(folder: &FsPath) -> std::io::Result<()> {
         text = format!("#By changing the setting below to TRUE you are indicating your agreement to the EULA ({EULA_URL}).\n");
     }
     text.push_str("eula=true\n");
-    std::fs::write(file, text)
+    root.write("eula.txt", text.as_bytes())
 }
 
 pub(crate) async fn install(
@@ -197,15 +169,19 @@ pub(crate) async fn install(
             "this panel does not run servers",
         ));
     };
-    let _installing = Installing::begin(&st, &id)?;
-    if st.shared.registry.get(&id).is_some_and(|p| p.is_running()) {
+    // From here until the handler ends, the server cannot start, and nothing
+    // else may reinstall, restore or back up its files.
+    let (_job, current) = begin_job(&st.shared, &id, Job::Install)
+        .map_err(|busy| ApiError::new(StatusCode::CONFLICT, busy.describe()))?;
+    if current.is_some_and(|p| p.is_running()) {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "stop the server before changing its software",
         ));
     }
     let folder = runtime.data_root.join(&server.id);
-    if !folder.is_dir() {
+    // Not a link: everything below is written inside it.
+    if !std::fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "the server has no folder yet",

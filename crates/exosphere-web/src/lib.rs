@@ -12,7 +12,6 @@
 //! bypass with a forged header. Which door a request came through is decided
 //! by which socket accepted it.
 
-use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -122,8 +121,6 @@ pub struct Shared {
     players_lock: tokio::sync::Mutex<()>,
     /// Where server software comes from.
     software: std::sync::RwLock<Arc<Catalog>>,
-    /// Servers whose software is being installed right now.
-    installing: Mutex<HashSet<String>>,
     cfg: WebConfig,
 }
 
@@ -228,7 +225,6 @@ pub fn shared_with_agent(
         metrics: metrics::History::default(),
         players_lock: tokio::sync::Mutex::new(()),
         software: std::sync::RwLock::new(Arc::new(Catalog::new(&software_agent(&cfg)))),
-        installing: Mutex::default(),
         cfg,
     })
 }

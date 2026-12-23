@@ -5,8 +5,7 @@ Java and Bedrock Minecraft servers and Node.js / Python / custom bots, with
 per-user fine-grained permissions, reachable from the internet on your own
 domain. First deployment: 1M1S Network.
 
-Licence: AGPL-3.0-only plus attribution terms (see `NOTICE`). `LICENSE` still
-needs the official AGPL text added (see the note in `NOTICE`).
+Licence: AGPL-3.0-only (see `LICENSE`) plus attribution terms (see `NOTICE`).
 
 ## Status
 
@@ -90,5 +89,4 @@ See `CONTRIBUTING.md`. Report security problems privately: see `SECURITY.md`.
 
 ## License
 
-AGPL-3.0-only with additional attribution terms: see `NOTICE`. The official
-AGPL text still has to be added as `LICENSE`.
+AGPL-3.0-only, in `LICENSE`, with additional attribution terms in `NOTICE`.

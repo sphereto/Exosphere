@@ -258,7 +258,19 @@ impl Fetcher {
             return Err(Error::TooBig);
         }
         let io = |e: std::io::Error| Error::Io(format!("{}: {e}", to.display()));
-        let mut file = tokio::fs::File::create(to).await.map_err(io)?;
+        // The folder may belong to a server that left a link at this name:
+        // remove whatever is there (the link, not what it points to) and only
+        // ever write to a file made here.
+        match tokio::fs::remove_file(to).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(e)),
+            _ => {}
+        }
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(to)
+            .await
+            .map_err(io)?;
         let (mut sha1, mut sha256) = (Sha1::new(), Sha256::new());
         let mut size = 0u64;
         let mut body = response.into_body();

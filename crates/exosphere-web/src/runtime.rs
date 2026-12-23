@@ -150,13 +150,14 @@ pub(crate) fn launch_spec(
 }
 
 /// A long piece of work on one server's files. At most one per server at a
-/// time. Reinstalling and restoring replace files, so the server cannot start
-/// meanwhile; making or deleting a backup does not stop it from starting.
+/// time. Reinstalling, restoring and installing software replace files, so the
+/// server cannot start meanwhile; making or deleting a backup does not stop it from starting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Job {
     Reinstall,
     Restore,
     Backup,
+    Install,
 }
 
 impl Job {
@@ -166,6 +167,7 @@ impl Job {
             Job::Reinstall => "the server is being reinstalled",
             Job::Restore => "a backup is being restored",
             Job::Backup => "a backup is being made or changed",
+            Job::Install => "server software is being installed",
         }
     }
 

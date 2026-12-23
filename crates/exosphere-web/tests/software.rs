@@ -5,6 +5,7 @@
 mod common;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use axum::http::StatusCode;
 use axum::routing::get;
@@ -16,6 +17,7 @@ use exosphere_web::{RuntimeConfig, WebConfig};
 use rustls::RootCertStore;
 use serde_json::json;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 
 const JAR: &str = "PK-pretend-server-jar";
 const JAR_SHA1: &str = "bf5296d03b5239cd784a0cce8cdd90ed3e637b7f";
@@ -23,6 +25,27 @@ const JAR_SHA256: &str = "47826fa373edfdbca766eb94146840039ad51c13fb97b13cd04212
 
 /// A fake Mojang serving version 1.21.4, and the catalog that asks it.
 async fn publisher(dir: &std::path::Path) -> Catalog {
+    publisher_with(dir, None).await
+}
+
+/// Holds the jar back: the download reports on `arrived`, then waits for
+/// `release`.
+#[derive(Clone)]
+struct Gate {
+    arrived: Arc<Semaphore>,
+    release: Arc<Semaphore>,
+}
+
+impl Gate {
+    fn new() -> Self {
+        Self {
+            arrived: Arc::new(Semaphore::new(0)),
+            release: Arc::new(Semaphore::new(0)),
+        }
+    }
+}
+
+async fn publisher_with(dir: &std::path::Path, gate: Option<Gate>) -> Catalog {
     let made = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let (cert, key) = (dir.join("fake.crt"), dir.join("fake.key"));
     std::fs::write(&cert, made.cert.pem()).unwrap();
@@ -43,7 +66,16 @@ async fn publisher(dir: &std::path::Path) -> Catalog {
     let app = Router::new()
         .route("/manifest", get(move || async move { manifest }))
         .route("/version", get(move || async move { description }))
-        .route("/jar", get(|| async { JAR }));
+        .route(
+            "/jar",
+            get(move || async move {
+                if let Some(gate) = gate {
+                    gate.arrived.add_permits(1);
+                    gate.release.acquire().await.unwrap().forget();
+                }
+                JAR
+            }),
+        );
     tokio::spawn(serve(listener, app, Certificate::new(cert, key).unwrap()));
     let mut roots = RootCertStore::empty();
     roots.add(made.cert.der().clone()).unwrap();
@@ -182,4 +214,77 @@ async fn what_cannot_be_installed_is_refused_and_nothing_changes() {
     assert_eq!(std::fs::read(folder.join("server.jar")).unwrap(), b"jar");
     alice.post_csrf("/api/servers/survival/power", json!({"action": "kill"}));
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_else_touches_the_server_while_software_is_installed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let w = World::new(config(tmp.path(), None));
+    let gate = Gate::new();
+    w.shared
+        .use_catalog(publisher_with(tmp.path(), Some(gate.clone())).await);
+    let mut admin = with_server(&w);
+    let mut alice = login_user(&w, "alice");
+    add_jar(tmp.path(), "survival");
+
+    let install = std::thread::spawn({
+        let runtime = tokio::runtime::Handle::current();
+        move || {
+            let _inside = runtime.enter();
+            admin.post_csrf(INSTALL, request(true))
+        }
+    });
+    gate.arrived.acquire().await.unwrap().forget();
+
+    let start = alice.post_csrf("/api/servers/survival/power", json!({"action": "start"}));
+    // Let the download finish before judging, so a failure does not hang.
+    gate.release.add_permits(1);
+    let installed = install.join().unwrap();
+    assert_eq!(start.status, StatusCode::CONFLICT, "{:?}", start.body);
+    assert!(
+        start.body.to_string().contains("installed"),
+        "{:?}",
+        start.body
+    );
+    assert_eq!(installed.status, StatusCode::OK, "{:?}", installed.body);
+
+    // Free again afterwards.
+    let r = alice.post_csrf("/api/servers/survival/power", json!({"action": "start"}));
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    alice.post_csrf("/api/servers/survival/power", json!({"action": "kill"}));
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+}
+
+/// A server, or a plugin in it, can leave links in its own folder. The panel
+/// must not write through them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn links_planted_in_the_folder_are_not_written_through() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let w = World::new(config(tmp.path(), None));
+    w.shared.use_catalog(publisher(tmp.path()).await);
+    let mut admin = with_server(&w);
+    let folder = tmp.path().join("servers/survival");
+    std::fs::create_dir_all(&folder).unwrap();
+    let outside = tmp.path().join("outside.txt");
+    std::fs::write(&outside, "keep me").unwrap();
+
+    // Where the download is first written: the link is replaced.
+    symlink(&outside, folder.join(".server.jar.download")).unwrap();
+    let r = admin.post_csrf(INSTALL, request(true));
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep me");
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    // A hard link there is not written through either.
+    std::fs::hard_link(&outside, folder.join(".server.jar.download")).unwrap();
+    let r = admin.post_csrf(INSTALL, request(true));
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep me");
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    // eula.txt as a link is refused.
+    std::fs::remove_file(folder.join("eula.txt")).unwrap();
+    symlink(&outside, folder.join("eula.txt")).unwrap();
+    let r = admin.post_csrf(INSTALL, request(true));
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep me");
+    assert_ne!(r.status, StatusCode::OK, "{:?}", r.body);
 }

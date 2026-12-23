@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- A server can no longer be started, reinstalled, restored or backed up while its software is being installed.
+- Installing software no longer writes through a link left in the server's folder. A planted link at the temporary download name made the panel overwrite the file it pointed to; `eula.txt` was written the same way.
+
+### Added
+- The `LICENSE` file (the unchanged AGPL-3.0 text).
+
+### Fixed
 - The build workflow asked cargo for a package called `exosphere-panel`, which does not exist. The package is `exosphere-web`; `exosphere-panel` is the program inside it.
 
 ### Fixed
