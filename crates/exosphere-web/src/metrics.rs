@@ -25,7 +25,8 @@ use crate::{
 
 const EVERY: u64 = 10;
 const FINE: u64 = 3600;
-const KEEP: u64 = 86_400;
+const DAY: u64 = 86_400;
+const KEEP: u64 = 7 * DAY;
 /// History key of the whole PC. No server id is empty.
 const HOST: &str = "";
 
@@ -116,12 +117,14 @@ impl History {
     }
 }
 
-/// Drops day-old samples and merges those past the first hour by minute.
+/// Drops week-old samples. Past the first hour they are averaged by minute, and
+/// past the first day by ten minutes.
 fn thin(list: &mut Vec<Sample>, now: u64) {
     let mut out: Vec<Sample> = Vec::with_capacity(list.len());
     for s in list.drain(..).filter(|s| s.t + KEEP > now) {
+        let width = if s.t + DAY <= now { 600 } else { 60 };
         match out.last_mut() {
-            Some(p) if s.t + FINE <= now && p.t / 60 == s.t / 60 => {
+            Some(p) if s.t + FINE <= now && p.t / width == s.t / width => {
                 let n = p.n + s.n;
                 p.cpu = (p.cpu * p.n as f32 + s.cpu * s.n as f32) / n as f32;
                 p.memory = (p.memory * u64::from(p.n) + s.memory * u64::from(s.n)) / u64::from(n);
@@ -397,14 +400,31 @@ pub(crate) async fn host(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let me = require_admin(&st, &headers, false).await?.user.id;
-    let servers = with_auth(&st, move |a, _| a.store().list_servers(me))
-        .await?
-        .map_err(server_err)?;
+    let (servers, mut extra) = with_auth(&st, move |a, _| {
+        let store = a.store();
+        let servers = store.list_servers(me)?;
+        let users = store.list_users()?;
+        let mut extra = Vec::new();
+        for (s, _) in &servers {
+            let owner = users.iter().find(|u| Some(u.id) == s.owner_id);
+            let ports: Vec<u16> = store
+                .allocations(me, &s.id)?
+                .iter()
+                .map(|p| p.port)
+                .collect();
+            extra.push((owner.map(|u| u.username.clone()), ports));
+        }
+        Ok::<_, exosphere_store::ServerError>((servers, extra))
+    })
+    .await?
+    .map_err(server_err)?;
     let (mut memory, mut cores, mut disk_gib) = (0u64, 0u64, 0u64);
     let list: Vec<_> = servers
         .iter()
-        .map(|(s, _)| {
-            json!({ "name": s.name, "memory_mib": s.limits.memory_mib,
+        .zip(extra.drain(..))
+        .map(|((s, _), (owner, ports))| {
+            let running = st.shared.registry.get(&s.id).is_some_and(|p| p.is_running());
+            json!({ "owner": owner, "ports": ports, "running": running, "name": s.name, "memory_mib": s.limits.memory_mib,
                 "cpu_cores": s.limits.cpu_cores, "disk_gib": s.limits.disk_gib })
         })
         .collect();
@@ -455,7 +475,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn old_samples_are_averaged_by_minute_and_day_old_ones_dropped() {
+    fn old_samples_are_averaged_by_minute_and_week_old_ones_dropped() {
         let h = History::default();
         let at = |t, cpu| Sample {
             t,
@@ -476,6 +496,18 @@ mod tests {
         assert_eq!(h.since("a", start + KEEP + 40).len(), 2);
         h.forget("a");
         assert!(h.since("a", start).is_empty());
+    }
+
+    #[test]
+    fn samples_past_a_day_are_averaged_by_ten_minutes() {
+        let h = History::default();
+        let start = 6_000_000;
+        for (after, cpu) in [(0, 10.0), (120, 30.0)] {
+            h.record("a", reading(start + after, cpu));
+        }
+        h.record("a", reading(start + DAY + 200, 1.0));
+        let list = h.since("a", start + DAY + 200);
+        assert_eq!((list.len(), list[0].cpu), (2, 20.0));
     }
 
     fn reading(t: u64, cpu: f32) -> Sample {

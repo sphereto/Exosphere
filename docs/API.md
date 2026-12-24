@@ -461,7 +461,7 @@ from the agent instead, in the same units, and a server only gets its first
 sample once the agent has looked at it twice.
 
 Samples are taken every 10 seconds, kept in full for one hour and as
-one-minute averages up to 24 hours. Every reading is also saved in the panel's
+one-minute averages up to 24 hours and ten-minute averages up to 7 days. Every reading is also saved in the panel's
 database as it is taken (a few thousand small rows per server per day) and read
 back when the panel starts, so a restart does not empty the graphs. While the
 panel was off there are no readings, so the graph has a gap. Saved readings
@@ -472,7 +472,8 @@ older than a day are removed once an hour, and a deleted server's go with it.
 `GET /api/admin/host` returns `current` and `samples` (as above, for the whole
 PC: `cpu` is again percent of one core), `cpu_cores` and `memory_total` (null if the system cannot be asked), `disk`
 (`total` and `free` bytes of the disk holding the servers folder, or null),
-`budget` (or null) and `allocated`, the sum of every server's limits. There is
+`budget` (or null), `allocated` (the sum of every server's limits) and
+`servers` (each with `name`, `running`, `owner`, `ports` and its limits). There is
 no CSV export for the whole PC.
 
 ## Server software

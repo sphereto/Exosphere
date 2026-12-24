@@ -153,8 +153,8 @@ async function metricsPage(s) {
         };
         out.replaceChildren(graph('CPU', seen.map((p) => p.cpu / cores), 100, v => v.toFixed(0) + '%'), graph('Memory', seen.map((p) => p.memory), memory, gib));
     };
-    for (const h of [1, 6, 24]) {
-        const b = ds.button(h === 1 ? '1 hour' : h + ' hours', h === 1 ? 'primary' : 'secondary', true);
+    for (const h of [1, 6, 24, 168]) {
+        const b = ds.button(h === 1 ? '1 hour' : h === 168 ? '7 days' : h + ' hours', h === 1 ? 'primary' : 'secondary', true);
         b.setAttribute('aria-pressed', String(h === 1));
         b.onclick = () => {
             hours = h;
@@ -172,8 +172,11 @@ async function metricsPage(s) {
     bar.append(csv);
     wrap.append(bar, out);
     await draw();
-    if (out.isConnected)
-        timer = setInterval(() => draw().catch(fail), 10000);
+    if (out.isConnected) {
+        let ticks = 0; // a week of history changes slowly and is larger to fetch
+        timer = setInterval(() => { if (++ticks % (hours > 6 ? 6 : 1) === 0)
+            draw().catch(fail); }, 10000);
+    }
 }
 async function hostPage() {
     const d = await api('/api/admin/host');
@@ -191,9 +194,9 @@ async function hostPage() {
         tr.append(...cells.map(c => el(tag, '', c)));
         table.append(tr);
     };
-    row('th', ['Server', 'Memory', 'CPU cores', 'Disk limit']);
+    row('th', ['Server', 'Status', 'Owner', 'Ports', 'Memory', 'CPU cores', 'Disk limit']);
     for (const s of d.servers)
-        row('td', [s.name, gib(s.memory_mib * 2 ** 20), String(s.cpu_cores), s.disk_gib + ' GiB']);
+        row('td', [s.name, s.running ? 'Running' : 'Offline', s.owner || 'None', s.ports.join(', ') || 'None', gib(s.memory_mib * 2 ** 20), String(s.cpu_cores), s.disk_gib + ' GiB']);
     scroll.append(table);
     const back = ds.button('New server', 'secondary', true);
     back.onclick = () => location.hash = '!admin';
