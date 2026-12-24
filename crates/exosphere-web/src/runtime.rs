@@ -158,6 +158,7 @@ pub(crate) enum Job {
     Restore,
     Backup,
     Install,
+    Delete,
 }
 
 impl Job {
@@ -168,6 +169,7 @@ impl Job {
             Job::Restore => "a backup is being restored",
             Job::Backup => "a backup is being made or changed",
             Job::Install => "server software is being installed",
+            Job::Delete => "the server is being deleted",
         }
     }
 

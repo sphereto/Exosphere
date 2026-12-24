@@ -1496,6 +1496,10 @@ async fn admin_server_delete(
     } else {
         parse(&body)?
     };
+    // Deleting removes files, so it waits its turn like any other job that
+    // changes them. Held to the end, which also keeps the server from starting.
+    let (_job, _) = runtime::begin_job(&st.shared, &id, runtime::Job::Delete)
+        .map_err(|busy| ApiError::new(StatusCode::CONFLICT, busy.describe()))?;
     // Close the server's firewall rules first. If one cannot be closed the
     // server stays, so no rule is left open for a server that is gone.
     network::close_all(&st, me, &id).await?;

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The content security policy no longer allows inline styles.
 
 ### Fixed
+- A server can no longer be deleted while software is being installed, or during a reinstall, restore or backup.
 - A server can no longer be started, reinstalled, restored or backed up while its software is being installed.
 - Installing software no longer writes through a link left in the server's folder. A planted link at the temporary download name made the panel overwrite the file it pointed to; `eula.txt` was written the same way.
 

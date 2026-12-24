@@ -225,6 +225,7 @@ async fn nothing_else_touches_the_server_while_software_is_installed() {
         .use_catalog(publisher_with(tmp.path(), Some(gate.clone())).await);
     let mut admin = with_server(&w);
     let mut alice = login_user(&w, "alice");
+    let mut second = admin.clone();
     add_jar(tmp.path(), "survival");
 
     let install = std::thread::spawn({
@@ -237,6 +238,10 @@ async fn nothing_else_touches_the_server_while_software_is_installed() {
     gate.arrived.acquire().await.unwrap().forget();
 
     let start = alice.post_csrf("/api/servers/survival/power", json!({"action": "start"}));
+    let delete = second.post_csrf(
+        "/api/admin/servers/survival/delete",
+        json!({"delete_files": true}),
+    );
     // Let the download finish before judging, so a failure does not hang.
     gate.release.add_permits(1);
     let installed = install.join().unwrap();
@@ -246,6 +251,7 @@ async fn nothing_else_touches_the_server_while_software_is_installed() {
         "{:?}",
         start.body
     );
+    assert_eq!(delete.status, StatusCode::CONFLICT, "{:?}", delete.body);
     assert_eq!(installed.status, StatusCode::OK, "{:?}", installed.body);
 
     // Free again afterwards.

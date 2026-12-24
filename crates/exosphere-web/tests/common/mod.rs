@@ -152,6 +152,7 @@ impl World {
     }
 }
 
+#[derive(Clone)]
 pub struct Site {
     pub router: Router,
     pub host: String,
