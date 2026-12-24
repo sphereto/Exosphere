@@ -22,6 +22,8 @@ Dark and monochrome, taken from the design mockup.
 
 `.wrap` (1280px at most) holds `.grid`: content plus a `--sidebar` column. Below 1100px it becomes one column; below 760px padding tightens.
 
+`index.html` is edited by hand; it is no longer generated from the mockup export. Shared layout classes start with `u-`.
+
 ## Rules
 
 1. No raw colour outside `:root` (a test checks this). Use the space and radius tokens too.

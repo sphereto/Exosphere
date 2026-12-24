@@ -1,39 +1,39 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Exosphere</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><template id="login">
-<div class="auth"><div class="card" style="width:100%;max-width:420px;padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Sign in to Exosphere</h1><p style="margin:6px 0 0;color:#8b949e">Manage your game servers.</p></div><div class="fld"><label for="u">Username or email</label><input id="u" class="inp" type="text"></div><div class="fld"><label for="p">Password</label><input id="p" class="inp" type="password" value=""></div><a href="#" style="color:#c9d1d9;font-size:13px">Forgot your password?</a><button class="btn go" type="button">Sign in</button></div></div>
+<div class="auth"><div class="card" style="width:100%;max-width:420px;padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Sign in to Exosphere</h1><p style="margin:6px 0 0;color:#8b949e">Manage your game servers.</p></div><div class="fld"><label for="u">Username or email</label><input id="u" class="inp" type="text"></div><div class="fld"><label for="p">Password</label><input id="p" class="inp" type="password" value=""></div><a class="u-log-text" href="#">Forgot your password?</a><button class="btn go" type="button">Sign in</button></div></div>
 </template><template id="code">
-<div class="auth"><div class="card" style="width:100%;max-width:420px;padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Two-factor authentication</h1><p style="margin:6px 0 0;color:#8b949e">Enter the 6-digit code from your authenticator app.</p></div><div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 1"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6"></div><button class="btn go" type="button">Verify</button><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><a href="#" style="color:#c9d1d9;font-size:13px">Use a recovery code</a><a href="#" style="color:#c9d1d9;font-size:13px">Back to sign in</a></div></div></div>
+<div class="auth"><div class="card" style="width:100%;max-width:420px;padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Two-factor authentication</h1><p style="margin:6px 0 0;color:#8b949e">Enter the 6-digit code from your authenticator app.</p></div><div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 1"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5"><input class="inp mono code" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6"></div><button class="btn go" type="button">Verify</button><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><a class="u-log-text" href="#">Use a recovery code</a><a class="u-log-text" href="#">Back to sign in</a></div></div></div>
 </template><template id="servers">
 <div class="app"><div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
 <strong style="font-size:15px">Exosphere</strong>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Main"><a class="on" href="#">Servers</a><a href="#">Account</a><a href="#">Admin</a></nav>
 </header>
-<section class="card pane" style="flex:1"><div class="ch"><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" type="button" aria-pressed="true">All</button><button class="chip" type="button" aria-pressed="false">Running</button><button class="chip" type="button" aria-pressed="false">Offline</button></span><span style="display:flex;gap:8px"><label for="sf" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Filter servers</label><input id="sf" class="inp" placeholder="Filter servers" style="width:220px;min-height:40px"><button class="btn sm go" type="button">Create server</button></span></div><div class="scroll"><div class="sg"></div></div></section>
+<section class="u-grow card pane"><div class="ch"><span class="u-actions-tight"><button class="chip" type="button" aria-pressed="true">All</button><button class="chip" type="button" aria-pressed="false">Running</button><button class="chip" type="button" aria-pressed="false">Offline</button></span><span style="display:flex;gap:8px"><label class="u-sr-only" for="sf">Filter servers</label><input id="sf" class="inp" placeholder="Filter servers" style="width:220px;min-height:40px"><button class="btn sm go" type="button">Create server</button></span></div><div class="scroll"><div class="sg"></div></div></section>
 </div></div>
 </template><template id="console">
 <div class="app">
 <div class="wrap">
 
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center">
-<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span>
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
-<input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0">
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q">
+<span class="u-sr-only">Search</span>
+<svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+<input class="u-search-input" id="q" type="text" placeholder="Search servers">
 </label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server">
 <a class="on" href="#">Console</a><a href="#">Players</a>
@@ -48,14 +48,14 @@
 </nav>
 </header>
 
-<section class="card hero" style="display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;padding:14px 24px">
-<div style="display:flex;flex-direction:column;gap:6px">
-<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-<h1 style="margin:0;font-size:22px;font-weight:600;letter-spacing:-.02em"></h1>
+<section class="u-hero-bar card hero">
+<div class="u-titles">
+<div class="u-cluster-wide">
+<h1 class="u-page-title"></h1>
 </div>
-<span class="mono" style="color:#c9d1d9;font-size:13px"></span>
+<span class="u-log-text mono"></span>
 </div>
-<div style="display:flex;gap:10px;flex-wrap:wrap">
+<div class="u-actions">
 <button class="btn go" type="button">Start</button>
 <button class="btn" type="button">Restart</button>
 <button class="btn" type="button">Stop</button>
@@ -63,17 +63,17 @@
 </div>
 </section>
 
-<div class="grid" style="grid-template-columns:1fr">
-<section class="card" style="display:flex;flex-direction:column;overflow:hidden">
-<div class="row" style="align-items:center;padding:16px 22px;border-bottom:1px solid #3a3f46"><span style="font-weight:600">Console</span><span style="display:flex;align-items:center;gap:10px"><span style="display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:999px;background:rgba(63,185,80,.14);border:1px solid rgba(63,185,80,.4);color:#56d364;font-size:12px;font-weight:600"><i style="width:7px;height:7px;border-radius:50%;background:#3fb950"></i>Running</span></span></div>
-<div style="margin:14px 14px 0;border-radius:16px;background:#000;border:1px solid #30353c;flex:1;min-height:0;display:flex;flex-direction:column">
+<div class="u-single grid">
+<section class="u-column card">
+<div class="u-console-head row"><span class="u-strong">Console</span><span class="u-cluster"><span class="u-status"><i class="u-dot"></i>Running</span></span></div>
+<div class="u-terminal">
 <pre class="log mono"></pre>
 </div>
-<div style="display:flex;align-items:center;gap:10px;margin:14px;padding:4px 6px 4px 18px;border-radius:16px;border:1px solid #4a4f57;background:#09090a">
-<span class="mono" style="color:#f0f6fc">$</span>
-<label for="cmd" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Console command</label>
-<input id="cmd" class="mono" type="text" placeholder="Type a command…" style="flex:1;min-height:44px;background:transparent;border:0;outline:0;color:#e6edf3;font-size:13px">
-<button class="btn go" type="button" style="min-height:40px;border-radius:12px">Send</button>
+<div class="u-commandbar">
+<span class="u-bright mono">$</span>
+<label class="u-sr-only" for="cmd">Console command</label>
+<input id="cmd" class="u-command mono" type="text" placeholder="Type a command…">
+<button class="u-compact btn go" type="button">Send</button>
 </div>
 </section>
 
@@ -85,39 +85,39 @@
 </template><template id="files">
 <div class="app">
 <div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
 
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a class="on" href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a href="#">Network</a><a href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
 </header>
-<div class="grid" style="grid-template-columns:1fr"><section class="card pane"><div class="ch"><span><span class="mono" style="font-weight:500"></span></span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" type="button">New file</button><button class="btn sm" type="button">New folder</button><button class="btn sm go" type="button">Upload</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>Name</th><th>Size</th><th>Modified</th><th></th></tr></thead><tbody></tbody></table></div></section></div>
+<div class="u-single grid"><section class="card pane"><div class="ch"><span><span class="u-medium mono"></span></span><span class="u-actions-tight"><button class="btn sm" type="button">New file</button><button class="btn sm" type="button">New folder</button><button class="btn sm go" type="button">Upload</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>Name</th><th>Size</th><th>Modified</th><th></th></tr></thead><tbody></tbody></table></div></section></div>
 </div>
 </div>
 </template><template id="editor">
 <div class="app">
 <div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
 
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a class="on" href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a href="#">Network</a><a href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
 </header>
-<div class="grid" style="grid-template-columns:1fr" style="grid-template-columns:260px minmax(0,1fr)">
+<div class="u-single grid" style="grid-template-columns:260px minmax(0,1fr)">
 <section class="card pane"><div class="ch"><span class="mono" style="font-weight:500;color:#c9d1d9"> / </span><span style="display:flex;gap:8px"><button class="btn sm" type="button">Cancel</button><button class="btn sm go" type="button">Save content</button></span></div>
-<div class="scroll mono" style="display:flex;background:#000;font-size:13px;line-height:22px;padding:14px 0"><pre style="margin:0;padding:0 16px;text-align:right;color:#6e7681;user-select:none;font:inherit"></pre><label for="ed" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">File contents</label><textarea id="ed" rows="23" wrap="off" spellcheck="false" style="flex:1;min-width:0;margin:0;padding:0 16px 0 0;border:0;outline:0;resize:none;background:transparent;color:#e6edf3;font:inherit;line-height:22px;overflow:hidden"></textarea></div>
+<div class="scroll mono" style="display:flex;background:#000;font-size:13px;line-height:22px;padding:14px 0"><pre style="margin:0;padding:0 16px;text-align:right;color:#6e7681;user-select:none;font:inherit"></pre><label class="u-sr-only" for="ed">File contents</label><textarea id="ed" rows="23" wrap="off" spellcheck="false" style="flex:1;min-width:0;margin:0;padding:0 16px 0 0;border:0;outline:0;resize:none;background:transparent;color:#e6edf3;font:inherit;line-height:22px;overflow:hidden"></textarea></div>
 <div class="row" style="padding:10px 20px;border-top:1px solid #3a3f46;color:#8b949e;font-size:12px"><span>Properties · UTF-8 · LF</span><span>23 lines</span></div></section>
 </div>
 </div>
@@ -125,105 +125,105 @@
 </template><template id="startup">
 <div class="app">
 <div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a href="#">Network</a><a class="on" href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
 </header>
-<div class="grid"><section class="card pane"><div class="ch"><span><span>Startup command</span></span><span style="display:flex;gap:8px;flex-wrap:wrap"></span></div><div class="pad"><div class="fld"><label for="sc">Command</label><input id="sc" class="inp mono" type="text" readonly=""></div><div><button class="btn go" type="button">Save changes</button></div></div></section><section class="col"><div class="card"><div class="ch"><span>Runtime</span></div><div class="pad"><div class="fld"><label for="di">Java runtime</label><select id="di" class="inp"></select></div><div class="row"><span style="color:#8b949e">Path</span><span class="mono"></span></div></div></div></section></div>
+<div class="grid"><section class="card pane"><div class="ch"><span><span>Startup command</span></span><span class="u-actions-tight"></span></div><div class="pad"><div class="fld"><label for="sc">Command</label><input id="sc" class="inp mono" type="text" readonly=""></div><div><button class="btn go" type="button">Save changes</button></div></div></section><section class="col"><div class="card"><div class="ch"><span>Runtime</span></div><div class="pad"><div class="fld"><label for="di">Java runtime</label><select id="di" class="inp"></select></div><div class="row"><span style="color:#8b949e">Path</span><span class="mono"></span></div></div></div></section></div>
 </div>
 </div>
 </template><template id="botstartup">
 <div class="app"><div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong>nightwatch-bot</strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center">
-<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span>
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
-<input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0">
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong>nightwatch-bot</strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q">
+<span class="u-sr-only">Search</span>
+<svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+<input class="u-search-input" id="q" type="text" placeholder="Search servers">
 </label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Files</a><a href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a class="on" href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
-</header><div class="grid" style="grid-template-columns:1fr" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><section class="card pane"><div class="ch"><span>Startup command</span></div><div class="scroll"><div class="pad"><div class="fld"><label for="rt">Runtime</label><select id="rt" class="inp"></select></div><div class="fld"><label for="sc">Command</label><input id="sc" class="inp mono" type="text"></div><div><button class="btn go" type="button">Save changes</button></div></div></div></section></div>
+</header><div class="u-single grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><section class="card pane"><div class="ch"><span>Startup command</span></div><div class="scroll"><div class="pad"><div class="fld"><label for="rt">Runtime</label><select id="rt" class="inp"></select></div><div class="fld"><label for="sc">Command</label><input id="sc" class="inp mono" type="text"></div><div><button class="btn go" type="button">Save changes</button></div></div></div></section></div>
 </div></div>
 </template><template id="backups">
 <div class="app">
 <div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a href="#">Users</a><a class="on" href="#">Backups</a><a href="#">Network</a><a href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
 </header>
-<div class="grid"><section class="card pane"><div class="ch"><span><span>Backups</span></span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm go" type="button">Create backup</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>Name</th><th>Size</th><th>Created</th><th>Checksum</th><th></th></tr></thead><tbody></tbody></table></div></section><section class="col"><div class="card"><div class="ch"><span>Storage</span></div><div class="pad"><div class="row"><span style="color:#c9d1d9">Backups</span><span class="mono"></span></div><div class="bar"><i style="width:60%"></i></div><div class="row"><span style="color:#c9d1d9">Space</span><span class="mono"></span></div><div class="bar"><i style="width:24%"></i></div></div></div></section></div>
+<div class="grid"><section class="card pane"><div class="ch"><span><span>Backups</span></span><span class="u-actions-tight"><button class="btn sm go" type="button">Create backup</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>Name</th><th>Size</th><th>Created</th><th>Checksum</th><th></th></tr></thead><tbody></tbody></table></div></section><section class="col"><div class="card"><div class="ch"><span>Storage</span></div><div class="pad"><div class="row"><span style="color:#c9d1d9">Backups</span><span class="mono"></span></div><div class="bar"><i style="width:60%"></i></div><div class="row"><span style="color:#c9d1d9">Space</span><span class="mono"></span></div><div class="bar"><i style="width:24%"></i></div></div></div></section></div>
 </div>
 </div>
 </template><template id="network">
 <div class="app">
 <div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a class="on" href="#">Network</a><a href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
 </header>
 <section class="card" style="display:flex;align-items:center;gap:40px;flex-wrap:wrap;padding:14px 24px"><span class="lbl">Connection</span><div style="display:flex;flex-direction:column;gap:2px"><span style="color:#8b949e;font-size:12px">Address</span><span class="mono" style="font-size:16px"></span></div><div style="display:flex;flex-direction:column;gap:2px"><span style="color:#8b949e;font-size:12px">Port</span><span class="mono" style="font-size:16px"></span></div><div style="display:flex;flex-direction:column;gap:2px"><span style="color:#8b949e;font-size:12px">Allocations</span><span class="mono" style="font-size:16px"></span></div></section>
-<div class="grid" style="grid-template-columns:1fr"><section class="card pane"><div class="ch"><span><span>Allocations</span></span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm go" type="button">Add allocation</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>IP address</th><th>Port</th><th>Alias</th><th>Notes</th><th></th></tr></thead><tbody></tbody></table></div></section></div>
+<div class="u-single grid"><section class="card pane"><div class="ch"><span><span>Allocations</span></span><span class="u-actions-tight"><button class="btn sm go" type="button">Add allocation</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>IP address</th><th>Port</th><th>Alias</th><th>Notes</th><th></th></tr></thead><tbody></tbody></table></div></section></div>
 </div>
 </div>
 </template><template id="schedules">
 <div class="app">
 <div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a href="#">Files</a><a href="#">Databases</a><a class="on" href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a href="#">Network</a><a href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
 </header>
-<div class="grid"><section class="card pane"><div class="ch"><span><span>Schedules</span></span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm go" type="button">New schedule</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>Name</th><th>Cron</th><th>Last run</th><th>Next run</th><th>Status</th></tr></thead><tbody></tbody></table></div></section><section class="col"><div class="card"><div class="ch"><span></span></div><div class="pad" style="display:flex;flex-direction:column;gap:12px"></div></div></section></div>
+<div class="grid"><section class="card pane"><div class="ch"><span><span>Schedules</span></span><span class="u-actions-tight"><button class="btn sm go" type="button">New schedule</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>Name</th><th>Cron</th><th>Last run</th><th>Next run</th><th>Status</th></tr></thead><tbody></tbody></table></div></section><section class="col"><div class="card"><div class="ch"><span></span></div><div class="pad" style="display:flex;flex-direction:column;gap:12px"></div></div></section></div>
 </div>
 </div>
 </template><template id="users">
 <div class="app">
 <div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a class="on" href="#">Users</a><a href="#">Backups</a><a href="#">Network</a><a href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
 </header>
-<div class="grid"><section class="card pane"><div class="ch"><span><span>Users</span></span><span style="display:flex;gap:8px;flex-wrap:wrap"></span></div><div class="scroll"><table class="tbl"><thead><tr><th>User</th><th>Permissions</th><th>Added</th><th>2FA</th><th></th></tr></thead><tbody></tbody></table></div></section><section class="col"><div class="card"><div class="ch"><span></span></div><div class="pad" style="display:flex;flex-direction:column;gap:12px"></div></div></section></div>
+<div class="grid"><section class="card pane"><div class="ch"><span><span>Users</span></span><span class="u-actions-tight"></span></div><div class="scroll"><table class="tbl"><thead><tr><th>User</th><th>Permissions</th><th>Added</th><th>2FA</th><th></th></tr></thead><tbody></tbody></table></div></section><section class="col"><div class="card"><div class="ch"><span></span></div><div class="pad" style="display:flex;flex-direction:column;gap:12px"></div></div></section></div>
 </div>
 </div>
 </template><template id="invite">
@@ -234,85 +234,85 @@
 </template><template id="reset">
 <div class="app"><div class="wrap">
 <div class="card" style="padding:14px 22px"><strong>Reset password</strong> <span style="color:#8b949e">Opened from a reset email · /reset#token, plus the forgot form</span></div>
-<div class="sg2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 20px;align-items:start;align-content:start;flex:1;min-height:0;overflow:auto;padding:4px 0"><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">1 · Forgot password</div><div class="card" role="region" aria-label="Forgot password" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Forgot your password?</h1><p style="margin:6px 0 0;color:#8b949e">Enter your email and we will send you a link to reset it.</p></div><div class="fld"><label for="re">Email</label><input id="re" class="inp" type="text" placeholder="name@example.com" autocomplete="email"></div><button class="btn go" type="button">Send reset link</button><a href="#" style="color:#c9d1d9;font-size:13px">Back to sign in</a></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">2 · Check your email</div><div class="card" role="region" aria-label="Reset link requested" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Check your email</h1><p style="margin:6px 0 0;color:#8b949e">If that address belongs to an account, we have sent a link. It works once and expires in 1 hour.</p></div><span style="color:#9da7b3;font-size:13px">Nothing yet? Check your spam folder, or try again in a few minutes.</span><button class="btn go" type="button">Back to sign in</button></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">3 · Checking link</div><div class="card" role="region" aria-label="Checking reset link" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Checking your link</h1><p style="margin:6px 0 0;color:#8b949e">One moment.</p></div><div class="bar" role="progressbar" aria-label="Checking link"><i style="width:40%"></i></div></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">4 · New password</div><div class="card" role="region" aria-label="New password" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Choose a new password</h1><p style="margin:6px 0 0;color:#8b949e">Pick a new password for your Exosphere account.</p></div><div class="fld"><label for="rp">New password</label><input id="rp" class="inp" type="password" autocomplete="new-password"><span style="color:#9da7b3;font-size:13px">At least 12 characters. Longer is better. No symbols needed.</span></div><div class="fld"><label for="rc">Confirm new password</label><input id="rc" class="inp" type="password" autocomplete="new-password"></div><span style="color:#9da7b3;font-size:13px">This signs you out on every device. If you use two-factor, you will still need your code to sign in.</span><button class="btn go" type="button">Set new password</button></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">5 · Link not valid</div><div class="card" role="region" aria-label="Reset link not valid" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">This link does not work</h1><p style="margin:6px 0 0;color:#8b949e">It may have expired or already been used. Reset links work once.</p></div><button class="btn go" type="button">Request a new link</button></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">6 · Password updated</div><div class="card" role="region" aria-label="Password updated" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Password updated</h1><p style="margin:6px 0 0;color:#8b949e">You were signed out everywhere. Sign in with your new password.</p></div><div><span class="pill ok">Password changed</span></div><button class="btn go" type="button">Sign in</button></div></div></div>
+<div class="sg2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 20px;align-items:start;align-content:start;flex:1;min-height:0;overflow:auto;padding:4px 0"><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">1 · Forgot password</div><div class="card" role="region" aria-label="Forgot password" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Forgot your password?</h1><p style="margin:6px 0 0;color:#8b949e">Enter your email and we will send you a link to reset it.</p></div><div class="fld"><label for="re">Email</label><input id="re" class="inp" type="text" placeholder="name@example.com" autocomplete="email"></div><button class="btn go" type="button">Send reset link</button><a class="u-log-text" href="#">Back to sign in</a></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">2 · Check your email</div><div class="card" role="region" aria-label="Reset link requested" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Check your email</h1><p style="margin:6px 0 0;color:#8b949e">If that address belongs to an account, we have sent a link. It works once and expires in 1 hour.</p></div><span style="color:#9da7b3;font-size:13px">Nothing yet? Check your spam folder, or try again in a few minutes.</span><button class="btn go" type="button">Back to sign in</button></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">3 · Checking link</div><div class="card" role="region" aria-label="Checking reset link" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Checking your link</h1><p style="margin:6px 0 0;color:#8b949e">One moment.</p></div><div class="bar" role="progressbar" aria-label="Checking link"><i style="width:40%"></i></div></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">4 · New password</div><div class="card" role="region" aria-label="New password" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Choose a new password</h1><p style="margin:6px 0 0;color:#8b949e">Pick a new password for your Exosphere account.</p></div><div class="fld"><label for="rp">New password</label><input id="rp" class="inp" type="password" autocomplete="new-password"><span style="color:#9da7b3;font-size:13px">At least 12 characters. Longer is better. No symbols needed.</span></div><div class="fld"><label for="rc">Confirm new password</label><input id="rc" class="inp" type="password" autocomplete="new-password"></div><span style="color:#9da7b3;font-size:13px">This signs you out on every device. If you use two-factor, you will still need your code to sign in.</span><button class="btn go" type="button">Set new password</button></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">5 · Link not valid</div><div class="card" role="region" aria-label="Reset link not valid" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">This link does not work</h1><p style="margin:6px 0 0;color:#8b949e">It may have expired or already been used. Reset links work once.</p></div><button class="btn go" type="button">Request a new link</button></div></div><div style="width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:10px"><div class="lbl">6 · Password updated</div><div class="card" role="region" aria-label="Password updated" style="padding:32px;display:flex;flex-direction:column;gap:18px"><div style="width:44px;height:44px;border-radius:14px;background:#f0f6fc"></div><div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em">Password updated</h1><p style="margin:6px 0 0;color:#8b949e">You were signed out everywhere. Sign in with your new password.</p></div><div><span class="pill ok">Password changed</span></div><button class="btn go" type="button">Sign in</button></div></div></div>
 </div></div>
 </template><template id="settings">
 <div class="app">
 <div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a href="#">Network</a><a href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a class="on" href="#">Settings</a></nav>
 </header>
-<div class="grid"><section class="card pane"><div class="ch"><span><span>Server settings</span></span><span style="display:flex;gap:8px;flex-wrap:wrap"></span></div><div class="pad"><div class="fld"><label for="sn">Server name</label><input id="sn" class="inp" type="text"></div><div class="fld"><label for="sd">Description</label><input id="sd" class="inp" type="text"></div><div><button class="btn go" type="button">Save changes</button></div></div></section><section class="col"><div class="card"><div class="ch"><span>Debug information</span></div><div class="pad"><div class="row"><span style="color:#8b949e">Host</span><span class="mono"></span></div><div class="row"><span style="color:#8b949e">Server ID</span><span class="mono"></span></div><div class="row"><span style="color:#8b949e">Limits</span><span class="mono"></span></div></div></div><div class="card"><div class="ch"><span>Reinstall server</span></div><div class="pad"><span style="color:#9da7b3">Reinstalling stops the server and re-runs the install script. Your files are kept unless the script overwrites them.</span><button class="btn" type="button">Reinstall</button></div></div></section></div>
+<div class="grid"><section class="card pane"><div class="ch"><span><span>Server settings</span></span><span class="u-actions-tight"></span></div><div class="pad"><div class="fld"><label for="sn">Server name</label><input id="sn" class="inp" type="text"></div><div class="fld"><label for="sd">Description</label><input id="sd" class="inp" type="text"></div><div><button class="btn go" type="button">Save changes</button></div></div></section><section class="col"><div class="card"><div class="ch"><span>Debug information</span></div><div class="pad"><div class="row"><span style="color:#8b949e">Host</span><span class="mono"></span></div><div class="row"><span style="color:#8b949e">Server ID</span><span class="mono"></span></div><div class="row"><span style="color:#8b949e">Limits</span><span class="mono"></span></div></div></div><div class="card"><div class="ch"><span>Reinstall server</span></div><div class="pad"><span style="color:#9da7b3">Reinstalling stops the server and re-runs the install script. Your files are kept unless the script overwrites them.</span><button class="btn" type="button">Reinstall</button></div></div></section></div>
 </div>
 </div>
 </template><template id="activity">
 <div class="app"><div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a href="#">Players</a><a href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a href="#">Network</a><a href="#">Startup</a><a class="on" href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
 </header>
-<section class="card pane" style="flex:1"><div class="ch"><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" type="button" aria-pressed="true">All</button><button class="chip" type="button" aria-pressed="false">Power</button><button class="chip" type="button" aria-pressed="false">Console</button><button class="chip" type="button" aria-pressed="false">Files</button><button class="chip" type="button" aria-pressed="false">Users</button><button class="chip" type="button" aria-pressed="false">Backups</button><button class="chip" type="button" aria-pressed="false">Settings</button></span><span style="display:flex;gap:8px;flex-wrap:wrap"><label for="fu" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">User</label><select id="fu" class="inp" style="width:150px;min-height:40px"></select><label for="fr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Range</label><select id="fr" class="inp" style="width:150px;min-height:40px"></select></span></div><div class="scroll"></div></section>
+<section class="u-grow card pane"><div class="ch"><span class="u-actions-tight"><button class="chip" type="button" aria-pressed="true">All</button><button class="chip" type="button" aria-pressed="false">Power</button><button class="chip" type="button" aria-pressed="false">Console</button><button class="chip" type="button" aria-pressed="false">Files</button><button class="chip" type="button" aria-pressed="false">Users</button><button class="chip" type="button" aria-pressed="false">Backups</button><button class="chip" type="button" aria-pressed="false">Settings</button></span><span class="u-actions-tight"><label class="u-sr-only" for="fu">User</label><select id="fu" class="inp" style="width:150px;min-height:40px"></select><label class="u-sr-only" for="fr">Range</label><select id="fr" class="inp" style="width:150px;min-height:40px"></select></span></div><div class="scroll"></div></section>
 </div></div>
 </template><template id="players">
 <div class="app"><div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
-<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;font-size:15px"><a href="#" style="color:#c9d1d9;text-decoration:none"></a><span style="color:#7d8590">/</span><strong></strong></nav>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center">
-<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span>
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
-<input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0">
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
+<nav class="u-crumbs" aria-label="Breadcrumb"><a class="u-crumb" href="#"></a><span class="u-dim">/</span><strong></strong></nav>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q">
+<span class="u-sr-only">Search</span>
+<svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+<input class="u-search-input" id="q" type="text" placeholder="Search servers">
 </label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Server"><a href="#">Console</a><a class="on" href="#">Players</a><a href="#">Files</a><a href="#">Databases</a><a href="#">Schedules</a><a href="#">Users</a><a href="#">Backups</a><a href="#">Network</a><a href="#">Startup</a><a href="#">Activity</a><a href="#">Metrics</a><a href="#">Settings</a></nav>
-</header><div class="grid"><section class="card pane"><div class="ch"><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" type="button" aria-pressed="true">Whitelist</button><button class="chip" type="button" aria-pressed="false">Operators</button><button class="chip" type="button" aria-pressed="false">Banned</button></span><span style="display:flex;gap:8px"><label for="pn" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Player name</label><input id="pn" class="inp" placeholder="Player name" style="width:220px;min-height:40px"><button class="btn sm go" type="button">Add player</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>Player</th><th>Added</th><th>Added by</th><th></th></tr></thead><tbody></tbody></table></div></section><section class="col"><div class="card"><div class="ch"><span>Stored in</span></div><div class="pad"><span class="mono" style="color:#c9d1d9">whitelist.json · ops.json · banned-players.json</span><span style="color:#9da7b3">Bedrock servers use allowlist.json and permissions.json.</span></div></div></section></div>
+</header><div class="grid"><section class="card pane"><div class="ch"><span class="u-actions-tight"><button class="chip" type="button" aria-pressed="true">Whitelist</button><button class="chip" type="button" aria-pressed="false">Operators</button><button class="chip" type="button" aria-pressed="false">Banned</button></span><span style="display:flex;gap:8px"><label class="u-sr-only" for="pn">Player name</label><input id="pn" class="inp" placeholder="Player name" style="width:220px;min-height:40px"><button class="btn sm go" type="button">Add player</button></span></div><div class="scroll"><table class="tbl"><thead><tr><th>Player</th><th>Added</th><th>Added by</th><th></th></tr></thead><tbody></tbody></table></div></section><section class="col"><div class="card"><div class="ch"><span>Stored in</span></div><div class="pad"><span class="mono" style="color:#c9d1d9">whitelist.json · ops.json · banned-players.json</span><span style="color:#9da7b3">Bedrock servers use allowlist.json and permissions.json.</span></div></div></section></div>
 </div></div>
 </template><template id="account">
 <div class="app"><div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
 <strong style="font-size:15px">Exosphere</strong>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Main"><a href="#">Servers</a><a class="on" href="#">Account</a><a href="#">Admin</a></nav>
 </header>
-<div class="grid"><section class="card pane"><div class="ch"><span><span>Profile and password</span></span><span style="display:flex;gap:8px;flex-wrap:wrap"></span></div><div class="scroll"><div class="pad" style="max-width:560px"><div class="fld"><label for="au">Username</label><input id="au" class="inp" type="text"></div><div class="fld"><label for="ae">Email</label><input id="ae" class="inp" type="text"></div><div class="fld"><label for="al">Language</label><select id="al" class="inp"></select></div><div><button class="btn sm go" type="button">Save profile</button></div><div style="height:1px;background:#3a3f46;margin:6px 0"></div><div class="fld"><label for="cp">Current password</label><input id="cp" class="inp" type="password"></div><div class="fld"><label for="np">New password</label><input id="np" class="inp" type="password"></div><div class="fld"><label for="cn">Confirm new password</label><input id="cn" class="inp" type="password"></div><div><button class="btn sm go" type="button">Update password</button></div></div></div></section><section class="col"><div class="card"><div class="ch"><span>Two-factor</span><span class="pill ok">On</span></div><div class="pad"><span style="color:#9da7b3">An authenticator app protects your sign-in.</span><div style="display:flex;gap:8px"><button class="btn sm" type="button">View recovery codes</button><button class="btn sm" type="button">Disable</button></div></div></div></section></div>
+<div class="grid"><section class="card pane"><div class="ch"><span><span>Profile and password</span></span><span class="u-actions-tight"></span></div><div class="scroll"><div class="pad" style="max-width:560px"><div class="fld"><label for="au">Username</label><input id="au" class="inp" type="text"></div><div class="fld"><label for="ae">Email</label><input id="ae" class="inp" type="text"></div><div class="fld"><label for="al">Language</label><select id="al" class="inp"></select></div><div><button class="btn sm go" type="button">Save profile</button></div><div style="height:1px;background:#3a3f46;margin:6px 0"></div><div class="fld"><label for="cp">Current password</label><input id="cp" class="inp" type="password"></div><div class="fld"><label for="np">New password</label><input id="np" class="inp" type="password"></div><div class="fld"><label for="cn">Confirm new password</label><input id="cn" class="inp" type="password"></div><div><button class="btn sm go" type="button">Update password</button></div></div></div></section><section class="col"><div class="card"><div class="ch"><span>Two-factor</span><span class="pill ok">On</span></div><div class="pad"><span style="color:#9da7b3">An authenticator app protects your sign-in.</span><div style="display:flex;gap:8px"><button class="btn sm" type="button">View recovery codes</button><button class="btn sm" type="button">Disable</button></div></div></div></section></div>
 </div></div>
 </template><template id="newserver">
 <div class="app"><div class="wrap">
-<header class="card" style="overflow:hidden">
-<div style="display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap">
-<div style="width:34px;height:34px;border-radius:11px;background:#f0f6fc"></div>
+<header class="u-clip card">
+<div class="u-topbar">
+<div class="u-logo"></div>
 <strong style="font-size:15px">Exosphere</strong>
-<div style="flex:1"></div>
-<label class="search" for="q" style="position:relative;display:flex;align-items:center"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input id="q" type="text" placeholder="Search servers" style="width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid #4a4f57;background:#09090a;color:#e6edf3;font:14px inherit;outline:0"></label>
-<button class="btn" type="button" aria-label="Notifications" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
-<div aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:#1a1a1d;display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid #4a4f57">A</div>
+<div class="u-grow"></div>
+<label class="u-search-box search" for="q"><span class="u-sr-only">Search</span><svg class="u-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input class="u-search-input" id="q" type="text" placeholder="Search servers"></label>
+<button class="u-icon-button btn" type="button" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"></path></svg></button>
+<div class="u-avatar" aria-label="Account">A</div>
 </div>
 <nav class="tabs" aria-label="Main"><a href="#">Servers</a><a href="#">Account</a><a class="on" href="#">Admin</a></nav>
-</header><div class="grid" style="grid-template-columns:1fr"><section class="card pane"><div class="ch"><span>New server</span><span style="color:#9da7b3;font-weight:400">Only the host admin on this PC can create servers</span></div><div class="scroll"><div class="pad"><div class="fld"><label for="ns">Server name</label><input id="ns" class="inp" type="text" placeholder="e.g. "></div><fieldset style="border:0;margin:0;padding:0"><legend class="lbl" style="padding:0 0 4px">Type</legend><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 12px"><label class="chk"><input type="radio" name="t" checked>Minecraft Java</label><label class="chk"><input type="radio" name="t">Minecraft Bedrock</label><label class="chk"><input type="radio" name="t">Discord bot</label><label class="chk"><input type="radio" name="t">Other game</label></div></fieldset><div style="display:grid;grid-template-columns:1fr 1fr;gap:16px"><div class="fld"><label for="no">Owner</label><select id="no" class="inp"></select></div></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px"><div class="fld"><div class="row"><label for="rm">Memory</label><span class="mono"></span></div><input id="rm" type="range" min="1" max="28" style="width:100%;accent-color:#f0f6fc;min-height:24px"></div><div class="fld"><div class="row"><label for="rc">CPU cores</label><span class="mono"></span></div><input id="rc" type="range" min="1" max="12" style="width:100%;accent-color:#f0f6fc;min-height:24px"></div><div class="fld"><div class="row"><label for="rd">Disk limit</label><span class="mono"></span></div><input id="rd" type="range" min="1" max="100" style="width:100%;accent-color:#f0f6fc;min-height:24px"></div></div><span style="color:#9da7b3;font-size:12px">The owner adds subusers and sets what they can do.</span><div><button class="btn go" type="button">Create server</button></div></div></div></section></div>
+</header><div class="u-single grid"><section class="card pane"><div class="ch"><span>New server</span><span style="color:#9da7b3;font-weight:400">Only the host admin on this PC can create servers</span></div><div class="scroll"><div class="pad"><div class="fld"><label for="ns">Server name</label><input id="ns" class="inp" type="text" placeholder="e.g. "></div><fieldset style="border:0;margin:0;padding:0"><legend class="lbl" style="padding:0 0 4px">Type</legend><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 12px"><label class="chk"><input type="radio" name="t" checked>Minecraft Java</label><label class="chk"><input type="radio" name="t">Minecraft Bedrock</label><label class="chk"><input type="radio" name="t">Discord bot</label><label class="chk"><input type="radio" name="t">Other game</label></div></fieldset><div style="display:grid;grid-template-columns:1fr 1fr;gap:16px"><div class="fld"><label for="no">Owner</label><select id="no" class="inp"></select></div></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px"><div class="fld"><div class="row"><label for="rm">Memory</label><span class="mono"></span></div><input id="rm" type="range" min="1" max="28" style="width:100%;accent-color:#f0f6fc;min-height:24px"></div><div class="fld"><div class="row"><label for="rc">CPU cores</label><span class="mono"></span></div><input id="rc" type="range" min="1" max="12" style="width:100%;accent-color:#f0f6fc;min-height:24px"></div><div class="fld"><div class="row"><label for="rd">Disk limit</label><span class="mono"></span></div><input id="rd" type="range" min="1" max="100" style="width:100%;accent-color:#f0f6fc;min-height:24px"></div></div><span style="color:#9da7b3;font-size:12px">The owner adds subusers and sets what they can do.</span><div><button class="btn go" type="button">Create server</button></div></div></div></section></div>
 </div></div>
 </template><script src="/ds.js"></script><script src="/app.js"></script><script src="/manage.js"></script><script src="/people.js"></script><script src="/accounts.js"></script><script src="/more.js"></script><script src="/admin.js"></script><script src="/server.js"></script></body></html>

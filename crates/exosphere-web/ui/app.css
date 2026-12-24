@@ -136,3 +136,39 @@ td .btn{margin-left:var(--space-3)}
 @media (max-height:820px){
 .net{display:none}
 }
+/* Layout classes taken over from the mockup's inline styles. */
+.u-console-head.u-console-head{align-items:center;padding:16px 22px;border-bottom:1px solid var(--border)}
+.u-dim.u-dim{color:var(--text-muted)}
+.u-log-text.u-log-text{color:var(--text-secondary);font-size:13px}
+.u-crumb.u-crumb{color:var(--text-secondary);text-decoration:none}
+.u-bright.u-bright{color:var(--text)}
+.u-cluster.u-cluster{display:flex;align-items:center;gap:10px}
+.u-commandbar.u-commandbar{display:flex;align-items:center;gap:10px;margin:14px;padding:4px 6px 4px 18px;border-radius:16px;border:1px solid var(--border-control);background:var(--surface-1)}
+.u-cluster-wide.u-cluster-wide{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.u-topbar.u-topbar{display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap}
+.u-crumbs.u-crumbs{display:flex;align-items:center;gap:8px;font-size:15px}
+.u-titles.u-titles{display:flex;flex-direction:column;gap:6px}
+.u-column.u-column{display:flex;flex-direction:column;overflow:hidden}
+.u-actions.u-actions{display:flex;gap:10px;flex-wrap:wrap}
+.u-actions-tight.u-actions-tight{display:flex;gap:8px;flex-wrap:wrap}
+.u-hero-bar.u-hero-bar{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;padding:14px 24px}
+.u-status.u-status{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:999px;background:color-mix(in srgb,var(--success) 14%,transparent);border:1px solid color-mix(in srgb,var(--success) 40%,transparent);color:var(--success);font-size:12px;font-weight:600}
+.u-grow.u-grow{flex:1}
+.u-command.u-command{flex:1;min-height:44px;background:transparent;border:0;color:var(--text);font-size:13px}
+.u-medium.u-medium{font-weight:500}
+.u-strong.u-strong{font-weight:600}
+.u-single.u-single{grid-template-columns:1fr}
+.u-page-title.u-page-title{margin:0;font-size:22px;font-weight:600;letter-spacing:-.02em}
+.u-terminal.u-terminal{margin:14px 14px 0;border-radius:16px;background:var(--bg);border:1px solid var(--border-subtle);flex:1;min-height:0;display:flex;flex-direction:column}
+.u-compact.u-compact{min-height:40px;border-radius:12px}
+.u-clip.u-clip{overflow:hidden}
+.u-search-icon.u-search-icon{position:absolute;left:14px}
+.u-sr-only.u-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.u-search-box.u-search-box{position:relative;display:flex;align-items:center}
+.u-search-input.u-search-input{width:240px;min-height:44px;padding:0 14px 0 38px;border-radius:14px;border:1px solid var(--border-control);background:var(--surface-1);color:var(--text);font:14px inherit}
+.u-logo.u-logo{width:34px;height:34px;border-radius:11px;background:var(--text)}
+.u-avatar.u-avatar{width:44px;height:44px;border-radius:50%;background:var(--surface-3);display:flex;align-items:center;justify-content:center;font-weight:700;border:1px solid var(--border-control)}
+.u-icon-button.u-icon-button{width:44px;padding:0;display:flex;align-items:center;justify-content:center}
+.u-dot.u-dot{width:7px;height:7px;border-radius:50%;background:var(--success)}
+.command:focus-visible.command{outline:2px solid var(--focus);outline-offset:2px}
+.filename{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left;min-height:var(--control-sm)}

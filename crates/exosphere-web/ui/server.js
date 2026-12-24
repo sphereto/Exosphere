@@ -99,12 +99,10 @@ async function filesPage(s, dir) {
         pick.click();
     };
     const row = (name, isDir, size, when, open) => {
-        const tr = el('tr'), first = el('td'), label = el('span'), acts = el('td');
+        const tr = el('tr'), first = el('td'), label = el('button', 'filename'), acts = el('td');
         label.append(el('i', isDir ? 'ic d' : 'ic'), name);
-        label.style.cursor = 'pointer';
-        label.tabIndex = 0;
+        label.type = 'button';
         label.onclick = open;
-        label.onkeydown = e => e.key === 'Enter' && open();
         first.append(label);
         tr.append(first, el('td', 'm', size), el('td', 'm', when), acts);
         $('tbody').append(tr);

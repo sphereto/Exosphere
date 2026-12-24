@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The web UI, built into the program. See tools/ui-build.py.
+//! The web UI, built into the program. See docs/DESIGN.md.
 
 use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::routing::get;
