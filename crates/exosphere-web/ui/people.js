@@ -5,23 +5,23 @@ const panel = (title, ...nodes) => { $('.col .ch span').textContent = title; $('
 const field = (label, input) => { const d = el('div', 'fld'); input.setAttribute('aria-label', label); d.append(el('label', '', label), input); return d; };
 const input = (value = '') => Object.assign(el('input', 'inp mono'), { value });
 const check = (text, on) => { const l = el('label', 'chk'), box = Object.assign(el('input'), { type: 'checkbox', checked: on }); l.append(box, ' ' + text); return [l, box]; };
-const when = t => t ? new Date(t * 1000).toLocaleString() : '—';
+const when = (t) => t ? new Date(t * 1000).toLocaleString() : '—';
 function taskForm() {
     const type = el('select', 'inp'), value = input();
-    type.append(...['command', 'wait', 'start', 'stop', 'restart', 'kill', 'backup'].map(t => new Option(t, t)));
+    type.append(...['command', 'wait', 'start', 'stop', 'restart', 'kill', 'backup'].map((t) => new Option(t, t)));
     value.placeholder = 'Command, or seconds to wait';
     type.onchange = () => value.parentElement.hidden = !['command', 'wait'].includes(type.value);
     return { nodes: [field('Task', type), field('Value', value)], read: () => type.value === 'command' ? { type: 'command', text: value.value }
             : type.value === 'wait' ? { type: 'wait', seconds: Number(value.value) } : type.value === 'backup' ? { type: 'backup' } : { type: 'power', action: type.value } };
 }
-const describe = t => t.type === 'command' ? `Send command: ${t.text}` : t.type === 'wait' ? `Wait ${t.seconds} seconds` : t.type === 'power' ? `Power: ${t.action}` : 'Backup';
+const describe = (t) => t.type === 'command' ? `Send command: ${t.text}` : t.type === 'wait' ? `Wait ${t.seconds} seconds` : t.type === 'power' ? `Power: ${t.action}` : 'Backup';
 async function schedulesPage(s, chosen) {
     const url = `/api/servers/${s.id}/schedules`, d = await api(url);
     frame(s, 'schedules');
     const may = s.permissions.includes('schedules.manage'), create = $('.ch .btn.go');
     const send = (path, body, keep) => api(url + path, body).then(() => schedulesPage(s, keep)).catch(fail);
     const save = (x, change) => send('/' + x.id, { name: x.name, cron: x.cron, enabled: x.enabled, only_when_online: x.only_when_online, tasks: x.tasks, ...change }, x.id);
-    const select = x => {
+    const select = (x) => {
         const steps = x.tasks.map((t, i) => {
             const step = el('div', 'step');
             step.append(el('b', '', i + 1), el('span', 'mono', describe(t)));
@@ -57,9 +57,9 @@ async function usersPage(s) {
     const base = `/api/servers/${s.id}`;
     const [{ members }, { invites }, { permissions }] = await Promise.all([api(base + '/members'), api(base + '/invites'), api('/api/permissions')]);
     frame(s, 'users');
-    const run = p => p.then(() => usersPage(s)).catch(fail);
+    const run = (p) => p.then(() => usersPage(s)).catch(fail);
     const form = (member) => {
-        const who = input(member?.username), boxes = permissions.map(p => {
+        const who = input(member?.username), boxes = permissions.map((p) => {
             const [label, box] = check(p.key, member ? member.permissions.includes(p.key) : p.key === 'console.view');
             if (p.high_impact)
                 label.append(el('span', 'pill', 'High impact'));
@@ -71,14 +71,14 @@ async function usersPage(s) {
         const go = el('button', 'btn go', member ? 'Save permissions' : 'Send invite');
         submit(go, async () => {
             $('#err')?.remove();
-            const picked = boxes.filter(b => b.box.checked), risky = picked.some(b => b.p.high_impact);
+            const picked = boxes.filter((b) => b.box.checked), risky = picked.some((b) => b.p.high_impact);
             if (risky && !await ds.confirm('High impact permissions can let this person run programs on this PC. Grant them?'))
                 return;
-            const body = { permissions: picked.map(b => b.p.key), confirm_high_impact: risky };
+            const body = { permissions: picked.map((b) => b.p.key), confirm_high_impact: risky };
             await api(base + (member ? '/members' : '/invites'), { ...body, ...(member ? { username: who.value } : { email: who.value }) });
             await usersPage(s);
         });
-        panel(member ? 'Edit ' + member.username : 'Invite user', field(member ? 'User' : 'Email', who), ...boxes.map(b => b.label), go);
+        panel(member ? 'Edit ' + member.username : 'Invite user', field(member ? 'User' : 'Email', who), ...boxes.map((b) => b.label), go);
     };
     for (const m of members) {
         const count = el('span', '', `${m.permissions.length} permissions`);

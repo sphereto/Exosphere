@@ -7,7 +7,7 @@ async function startupPage(s) {
     const cmd = $('#sc'), rt = $('select'), save = $('.btn.go');
     cmd.value = d.command || '';
     cmd.placeholder = d.default_command || '';
-    rt.replaceChildren(new Option('None', ''), ...d.runtimes.map(r => new Option(r.name, r.name)));
+    rt.replaceChildren(new Option('None', ''), ...d.runtimes.map((r) => new Option(r.name, r.name)));
     rt.value = d.runtime || '';
     $('.pad .row')?.remove(); // runtime paths are for administrators
     const may = d.editable && s.permissions.includes('startup.write');
@@ -18,11 +18,11 @@ async function startupPage(s) {
     submit(save, async () => { $('#err')?.remove(); await api(url, { runtime: rt.value || null, command: cmd.value }); save.textContent = 'Saved'; });
 }
 const button = (text, fn) => { const b = el('button', 'btn sm', text); b.type = 'button'; b.onclick = fn; return b; };
-const cells = (...list) => { const tr = el('tr'); tr.append(...list.map(c => { const td = el('td', 'm'); td.append(...[].concat(c)); return td; })); $('tbody').append(tr); };
+const cells = (...list) => { const tr = el('tr'); tr.append(...list.map((c) => { const td = el('td', 'm'); td.append(...[].concat(c)); return td; })); $('tbody').append(tr); };
 async function backupsPage(s) {
     const base = `/api/servers/${s.id}/backups`, d = await api(base);
     frame(s, 'backups');
-    const can = p => s.permissions.includes('backups.' + p);
+    const can = (p) => s.permissions.includes('backups.' + p);
     const act = (path, body = {}) => api(base + path, body).then(() => route()).catch(fail);
     const create = $('.ch .btn.go');
     create.hidden = !can('create');
@@ -64,7 +64,7 @@ async function networkPage(s) {
     const act = (path, body) => api(admin + path, body).then(() => route()).catch(fail);
     const [address, port, count] = $$('.wrap > section .mono');
     address.parentElement.hidden = true; // the panel does not know the public address yet
-    port.textContent = d.allocations.find(a => a.primary)?.port ?? '—';
+    port.textContent = d.allocations.find((a) => a.primary)?.port ?? '—';
     count.textContent = `${d.allocations.length} of ${d.limit}`;
     const add = $('.ch .btn.go');
     add.hidden = !me.is_admin;

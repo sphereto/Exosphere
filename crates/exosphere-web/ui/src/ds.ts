@@ -43,12 +43,12 @@ const ds = {
     if (input) {
       input.className = 'inp';
       input.setAttribute('aria-labelledby', head.id);
-      input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); yes.click(); } };
+      input.onkeydown = (e: any) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); yes.click(); } };
       box.append(input);
     }
     box.append(row);
     document.body.append(box);
-    return new Promise(done => {
+    return new Promise((done: any) => {
       const leave = () => box.close();
       yes.onclick = () => box.close('ok');
       no.onclick = leave;

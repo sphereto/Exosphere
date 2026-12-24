@@ -3,8 +3,8 @@
 'use strict';
 function frame(s, page, template = page) {
     show(template);
-    $$('.search, [aria-label=Notifications]').forEach(e => e.hidden = true);
-    $$('.tabs a').forEach(a => {
+    $$('.search, [aria-label=Notifications]').forEach((e) => e.hidden = true);
+    $$('.tabs a').forEach((a) => {
         const t = a.textContent.trim().toLowerCase();
         if (t === 'console')
             a.href = '#' + s.id;
@@ -24,10 +24,10 @@ function frame(s, page, template = page) {
 }
 function consolePage(s) {
     frame(s, 'console');
-    const can = p => s.permissions.includes(p), log = $('.log'), box = log.parentElement, cmd = $('#cmd'), pill = ds.pill('Connecting');
+    const can = (p) => s.permissions.includes(p), log = $('.log'), box = log.parentElement, cmd = $('#cmd'), pill = ds.pill('Connecting');
     $('h1').textContent = s.name;
     $('.hero .mono').textContent = kinds[s.kind] || s.kind;
-    $$('.hero .btn').forEach(b => {
+    $$('.hero .btn').forEach((b) => {
         const action = b.textContent.trim().toLowerCase();
         b.hidden = !can('power.' + action);
         b.onclick = () => { $('#err')?.remove(); api(`/api/servers/${s.id}/power`, { action }).catch(fail); };
@@ -39,7 +39,7 @@ function consolePage(s) {
     }
     box.classList.add('console');
     cmd.parentElement.hidden = !can('console.send');
-    const add = text => {
+    const add = (text) => {
         const end = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
         log.append(text + '\n');
         while (log.childNodes.length > 2000)
@@ -50,7 +50,7 @@ function consolePage(s) {
     const connect = () => {
         log.textContent = '';
         socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/servers/${s.id}/console`);
-        socket.onmessage = e => {
+        socket.onmessage = (e) => {
             const m = JSON.parse(e.data);
             if (m.type === 'line')
                 add(m.text);
@@ -69,7 +69,7 @@ function consolePage(s) {
         cmd.value = '';
     };
     cmd.nextElementSibling.onclick = send;
-    cmd.onkeydown = e => e.key === 'Enter' && send();
+    cmd.onkeydown = (e) => e.key === 'Enter' && send();
     connect();
     // An open console counts as use, so it closes when nobody is there.
     timer = setInterval(() => { if (away())
@@ -81,13 +81,13 @@ const fileApi = (s, path, kind = '') => `/api/servers/${s.id}/files${kind}?path=
 async function filesPage(s, dir) {
     const { entries } = await api(fileApi(s, dir));
     frame(s, 'files');
-    const can = p => s.permissions.includes(p), join = n => dir ? `${dir}/${n}` : n, base = `/api/servers/${s.id}/files`;
-    const go = d => location.hash = d ? `${s.id}/files/${encodeURIComponent(d)}` : `${s.id}/files`;
-    const run = p => p.then(() => route()).catch(fail);
-    const taken = n => entries.some(e => e.name === n);
+    const can = (p) => s.permissions.includes(p), join = (n) => dir ? `${dir}/${n}` : n, base = `/api/servers/${s.id}/files`;
+    const go = (d) => location.hash = d ? `${s.id}/files/${encodeURIComponent(d)}` : `${s.id}/files`;
+    const run = (p) => p.then(() => route()).catch(fail);
+    const taken = (n) => entries.some((e) => e.name === n);
     $('.ch .mono').textContent = dir ? `${s.id} / ${dir}` : s.id;
     const [newFile, newDir, upload] = $$('.ch .btn');
-    [newFile, newDir, upload].forEach(b => b.hidden = !can('files.write'));
+    [newFile, newDir, upload].forEach((b) => b.hidden = !can('files.write'));
     newFile.onclick = async () => { const n = await ds.ask('File name'); if (n)
         taken(n) ? fail(new Error('That name is already used')) : run(api(fileApi(s, join(n), '/content'), new Blob([]))); };
     newDir.onclick = async () => { const n = await ds.ask('Folder name'); if (n)
@@ -125,7 +125,7 @@ async function filesPage(s, dir) {
         button('Delete', 'files.delete', async () => await ds.confirm(`Delete ${e.name}${e.is_dir ? ' and everything in it' : ''}?`) && run(api(base + '/delete', { path })));
     }
 }
-const sizeText = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GiB' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
+const sizeText = (n) => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GiB' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
 async function edit(s, path) {
     const { content } = await api(fileApi(s, path, '/content'));
     frame(s, 'editor');
@@ -148,7 +148,7 @@ async function edit(s, path) {
         $('#err')?.remove();
         $$('.row > span')[0].textContent = 'Saved';
     });
-    $$('input').forEach(i => i.onkeydown = null);
+    $$('input').forEach((i) => i.onkeydown = null);
 }
 async function route() {
     me = await api('/api/me');
@@ -160,7 +160,7 @@ async function route() {
     const [id, page, dir = ''] = location.hash.slice(1).split('/');
     if (!id)
         return servers();
-    const s = (await api('/api/servers')).servers.find(x => x.id === id);
+    const s = (await api('/api/servers')).servers.find((x) => x.id === id);
     if (!s) {
         location.hash = '';
         return;

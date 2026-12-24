@@ -3,13 +3,13 @@
 'use strict';
 async function settingsPage(s) {
     frame(s, 'settings');
-    const can = p => s.permissions.includes('settings.' + p), name = $('#sn'), about = $('#sd'), [save, reinstall] = [$('.btn.go'), $('.col .btn')];
+    const can = (p) => s.permissions.includes('settings.' + p), name = $('#sn'), about = $('#sd'), [save, reinstall] = [$('.btn.go'), $('.col .btn')];
     name.value = s.name;
     about.value = s.description || '';
     name.readOnly = about.readOnly = !can('rename');
     save.hidden = !can('rename');
     submit(save, async () => { $('#err')?.remove(); await api(`/api/servers/${s.id}/rename`, { name: name.value, description: about.value }); await route(); });
-    $$('.col .row').forEach(row => { if ($('span', row).textContent === 'Server ID')
+    $$('.col .row').forEach((row) => { if ($('span', row).textContent === 'Server ID')
         $('.mono', row).textContent = s.id;
     else
         row.hidden = true; });
@@ -22,12 +22,12 @@ async function activityPage(s) {
     const base = `/api/servers/${s.id}/activity`, first = await api(base);
     frame(s, 'activity');
     const list = $('.scroll'), chips = $$('.chip'), [who, range] = $$('select');
-    who.replaceChildren(new Option('All users', ''), ...[...new Set(first.entries.map(e => e.user).filter(Boolean))].map(u => new Option(u, u)));
+    who.replaceChildren(new Option('All users', ''), ...[...new Set(first.entries.map((e) => e.user).filter(Boolean))].map((u) => new Option(u, u)));
     range.replaceChildren(new Option('Last 7 days', '7'), new Option('Last 24 hours', '1'), new Option('Last 30 days', '30'));
     const more = el('button', 'btn sm', 'Load more');
     let day = '', latest = 0;
     async function load(before) {
-        const ticket = ++latest, kind = chips.find(c => c.getAttribute('aria-pressed') === 'true').textContent.trim().toLowerCase();
+        const ticket = ++latest, kind = chips.find((c) => c.getAttribute('aria-pressed') === 'true').textContent.trim().toLowerCase();
         const q = new URLSearchParams({ since: String(Math.floor(Date.now() / 1000) - Number(range.value) * 86400) });
         if (kind !== 'all')
             q.set('type', kind);
@@ -62,7 +62,7 @@ async function activityPage(s) {
             list.append(more);
         }
     }
-    chips.forEach(c => c.onclick = () => { chips.forEach(o => o.setAttribute('aria-pressed', o === c)); load().catch(fail); });
+    chips.forEach((c) => c.onclick = () => { chips.forEach((o) => o.setAttribute('aria-pressed', o === c)); load().catch(fail); });
     who.onchange = range.onchange = () => load().catch(fail);
     await load();
 }
@@ -71,10 +71,10 @@ async function playersPage(s, chosen) {
     const base = `/api/servers/${s.id}/players`, d = await api(base);
     frame(s, 'players');
     // The server sends the lists alphabetically; show them in the design's order.
-    const rank = k => { const i = ['whitelist', 'allowlist', 'ops', 'permissions'].indexOf(k); return i >= 0 ? i : k.includes('ip') ? 9 : 5; };
+    const rank = (k) => { const i = ['whitelist', 'allowlist', 'ops', 'permissions'].indexOf(k); return i >= 0 ? i : k.includes('ip') ? 9 : 5; };
     const keys = Object.keys(d.lists).sort((a, b) => rank(a) - rank(b)), list = keys.includes(chosen) ? chosen : keys[0], may = s.permissions.includes('players.manage');
     const bar = $('.chip').parentElement, name = $('#pn'), add = $('.ch .btn.go');
-    bar.replaceChildren(...keys.map(k => {
+    bar.replaceChildren(...keys.map((k) => {
         const chip = el('button', 'chip', listNames[k] || (k.includes('ip') ? 'Banned IPs' : 'Banned'));
         chip.type = 'button';
         chip.setAttribute('aria-pressed', k === list);

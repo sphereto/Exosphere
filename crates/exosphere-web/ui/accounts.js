@@ -12,7 +12,7 @@ function state(page, label) {
 const home = () => location.assign('/');
 const same = (a, b) => { if ($(a).value !== $(b).value)
     throw new Error('The passwords do not match'); return $(a).value; };
-const action = fn => submit($('.btn.go'), async () => { $('#err')?.remove(); await fn(); });
+const action = (fn) => submit($('.btn.go'), async () => { $('#err')?.remove(); await fn(); });
 // A busy or broken server says nothing about the link, so only a refusal marks it dead.
 function dead(page, label, e, next) {
     if (e.status === 429 || !(e.status < 500))
@@ -34,7 +34,7 @@ async function invitePage() {
     $('h1').textContent = `Join ${p.server_name}`;
     $('h1 + p').textContent = `${p.inviter} invited you to Exosphere. Choose a username and password to accept.`;
     const values = { 'Invited by': p.inviter, Server: p.server_name, Email: p.email };
-    $$('.sub .row').forEach(row => {
+    $$('.sub .row').forEach((row) => {
         const value = values[$('.lbl', row).textContent];
         if (value)
             $(':scope > span:last-child', row).textContent = value;

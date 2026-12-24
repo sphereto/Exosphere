@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The pages an emailed link opens: /invite#token and /reset#token.
 'use strict';
-function state(page, label) {
+function state(page: string, label: string) {
   show(page);
   const auth = el('div', 'auth');
   const card = $(`[aria-label="${label}"]`);
@@ -10,10 +10,10 @@ function state(page, label) {
   $('#root').replaceChildren(auth);
 }
 const home = () => location.assign('/');
-const same = (a, b) => { if ($(a).value !== $(b).value) throw new Error('The passwords do not match'); return $(a).value; };
-const action = fn => submit($('.btn.go'), async () => { $('#err')?.remove(); await fn(); });
+const same = (a: any, b: any) => { if ($(a).value !== $(b).value) throw new Error('The passwords do not match'); return $(a).value; };
+const action = (fn: any) => submit($('.btn.go'), async () => { $('#err')?.remove(); await fn(); });
 // A busy or broken server says nothing about the link, so only a refusal marks it dead.
-function dead(page, label, e, next) {
+function dead(page: string, label: string, e: any, next: any) {
   if (e.status === 429 || !(e.status < 500)) return fail(e);
   state(page, label);
   $('.btn.go').onclick = next;
@@ -27,8 +27,8 @@ async function invitePage() {
   $('h1').textContent = `Join ${p.server_name}`;
   $('h1 + p').textContent = `${p.inviter} invited you to Exosphere. Choose a username and password to accept.`;
   const values = { 'Invited by': p.inviter, Server: p.server_name, Email: p.email };
-  $$('.sub .row').forEach(row => {
-    const value = values[$('.lbl', row).textContent];
+  $$('.sub .row').forEach((row: any) => {
+    const value = (values as Record<string, any>)[$('.lbl', row).textContent];
     if (value) $(':scope > span:last-child', row).textContent = value; else row.hidden = true;
   });
   action(async () => {

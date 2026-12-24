@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The pages not tied to one server: account and new server.
 'use strict';
-function globalTabs(page) {
-  $$('.tabs a').forEach(a => {
+function globalTabs(page: string) {
+  $$('.tabs a').forEach((a: any) => {
     const t = a.textContent.trim();
-    a.href = { Servers: '#', Account: '#!account', Admin: '#!admin' }[t];
+    a.href = ({ Servers: '#', Account: '#!account', Admin: '#!admin' } as Record<string, string>)[t];
     a.hidden = t === 'Admin' && !me.is_admin;
     a.classList.toggle('on', t === page);
   });
-  $$('.search, [aria-label=Notifications]').forEach(e => e.hidden = true);
+  $$('.search, [aria-label=Notifications]').forEach((e: any) => e.hidden = true);
   account();
 }
 function accountPage() {
@@ -24,8 +24,8 @@ function accountPage() {
     $('#err')?.remove();
     if ($('#np').value !== $('#cn').value) throw new Error('The passwords do not match');
     // A wrong current password is refused as 401, which must not look like an expired session.
-    await api('/api/password', { old: $('#cp').value, new: $('#np').value }).catch(e => { throw new Error(e.status === 401 ? 'The current password is not right' : e.message); });
-    change.textContent = 'Password updated'; ['#cp', '#np', '#cn'].forEach(i => $(i).value = '');
+    await api('/api/password', { old: $('#cp').value, new: $('#np').value }).catch((e: any) => { throw new Error(e.status === 401 ? 'The current password is not right' : e.message); });
+    change.textContent = 'Password updated'; ['#cp', '#np', '#cn'].forEach((i: any) => $(i).value = '');
   });
 }
 async function newServerPage() {
@@ -35,8 +35,8 @@ async function newServerPage() {
   settings.onclick = () => location.hash = '!admin/settings';
   $('.wrap > :first-child').append(settings);
   const radios = $$('input[type=radio]'), owner = $('#no'), types = ['java', 'bedrock', 'custom', 'custom'];
-  owner.replaceChildren(...users.filter(u => !u.is_admin && !u.disabled).map(u => new Option(u.username, u.username)));
-  for (const [id, start, text] of <[string, number, (v: any) => string][]>[['#rm', 4, v => v + ' GiB'], ['#rc', 2, v => v + (v > 1 ? ' cores' : ' core')], ['#rd', 20, v => v + ' GiB']]) {
+  owner.replaceChildren(...users.filter((u: any) => !u.is_admin && !u.disabled).map((u: any) => new Option(u.username, u.username)));
+  for (const [id, start, text] of <[string, number, (v: any) => string][]>[['#rm', 4, (v: any) => v + ' GiB'], ['#rc', 2, (v: any) => v + (v > 1 ? ' cores' : ' core')], ['#rd', 20, (v: any) => v + ' GiB']]) {
     const range = $(id), out = $('.mono', range.closest('.fld'));
     range.oninput = () => out.textContent = text(range.value);
     range.value = start; range.oninput();
@@ -44,7 +44,7 @@ async function newServerPage() {
   submit($('.btn.go'), async () => {
     $('#err')?.remove();
     const name = $('#ns').value.trim(), id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    await api('/api/admin/servers', { id, name, kind: types[radios.findIndex(r => r.checked)], owner: owner.value || null,
+    await api('/api/admin/servers', { id, name, kind: types[radios.findIndex((r: any) => r.checked)], owner: owner.value || null,
       memory_mib: $('#rm').value * 1024, cpu_cores: Number($('#rc').value), disk_gib: Number($('#rd').value) });
     location.hash = id;
   });
@@ -84,7 +84,7 @@ async function panelSettingsPage() {
       await api('/api/admin/panel', { network_name: name.value, require_2fa: need.checked });
       document.title = name.value.trim() || 'Exosphere';
       status.textContent = 'Saved';
-    } catch (e) { status.textContent = e.message; }
+    } catch (e) { status.textContent = (e as Error).message; }
     save.disabled = false;
   };
   const back = ds.button('New server', 'secondary', true);

@@ -33,7 +33,7 @@ Dark and monochrome, taken from the design mockup.
 
 ## TypeScript
 
-Edit `ui/src/`, then run `npm ci && npm run build` in `ui/`. Commit the compiled `.js`: building the panel needs only Rust. CI fails if the two differ. The compiler is not in strict mode yet.
+Edit `ui/src/`, then run `npm ci && npm run build` in `ui/`. Commit the compiled `.js`: building the panel needs only Rust. CI fails if the two differ. The compiler runs in strict mode. Shapes of server data are in `ui/src/types.d.ts`; `$`, `el` and `api` still return `any`, so data from them is not checked.
 
 ## No inline styles
 

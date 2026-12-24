@@ -3,7 +3,7 @@
 'use strict';
 let csrf = '', me, socket, timer, active = Date.now();
 // Polling counts as use to the server, so it stops when nobody is there and the idle timeout can act.
-['pointerdown', 'pointermove', 'keydown'].forEach(n => addEventListener(n, () => active = Date.now()));
+['pointerdown', 'pointermove', 'keydown'].forEach((n) => addEventListener(n, () => active = Date.now()));
 const away = () => document.hidden || Date.now() - active > 5 * 60000;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text || '' });
@@ -44,7 +44,7 @@ function submit(button, fn) {
         fail(e);
     } button.disabled = false; };
     button.onclick = run;
-    $$('input').forEach(i => i.addEventListener('keydown', e => e.key === 'Enter' && run()));
+    $$('input').forEach((i) => i.addEventListener('keydown', (e) => e.key === 'Enter' && run()));
 }
 function login() {
     show('login');
@@ -64,19 +64,19 @@ function boxes() {
     all.forEach((b, i) => {
         b.oninput = () => { if (b.value && all[i + 1])
             all[i + 1].focus(); };
-        b.onkeydown = e => { if (e.key === 'Backspace' && !b.value && all[i - 1])
+        b.onkeydown = (e) => { if (e.key === 'Backspace' && !b.value && all[i - 1])
             all[i - 1].focus(); };
-        b.onpaste = e => { e.preventDefault(); [...e.clipboardData.getData('text').replace(/\D/g, '')].slice(0, 6 - i).forEach((c, j) => all[i + j].value = c); };
+        b.onpaste = (e) => { e.preventDefault(); [...e.clipboardData.getData('text').replace(/\D/g, '')].slice(0, 6 - i).forEach((c, j) => all[i + j].value = c); };
     });
     all[0].focus();
-    return () => all.map(b => b.value).join('');
+    return () => all.map((b) => b.value).join('');
 }
 function code() {
     show('code');
     let read = boxes();
     const [recovery, back] = $$('.auth a');
-    back.onclick = e => { e.preventDefault(); login(); };
-    recovery.onclick = e => {
+    back.onclick = (e) => { e.preventDefault(); login(); };
+    recovery.onclick = (e) => {
         e.preventDefault();
         const i = el('input', 'inp mono');
         i.setAttribute('aria-label', 'Recovery code');
@@ -84,7 +84,7 @@ function code() {
         recovery.hidden = true;
         i.focus();
         read = () => i.value.trim();
-        i.onkeydown = k => k.key === 'Enter' && $('.btn.go').click();
+        i.onkeydown = (k) => k.key === 'Enter' && $('.btn.go').click();
     };
     submit($('.btn.go'), async () => { await api('/api/login/code', { code: read() }); await route(); });
 }
@@ -97,7 +97,7 @@ async function enroll() {
     key.style.wordBreak = 'break-all';
     $('.code').parentElement.before(key);
     $$('.auth a')[0].hidden = true;
-    $$('.auth a')[1].onclick = e => { e.preventDefault(); login(); };
+    $$('.auth a')[1].onclick = (e) => { e.preventDefault(); login(); };
     const read = boxes();
     submit($('.btn.go'), async () => {
         const r = await api('/api/2fa/confirm', { code: read() });
@@ -106,7 +106,7 @@ async function enroll() {
         key.style.whiteSpace = 'pre';
         key.textContent = r.recovery_codes.join('\n');
         $('.code').parentElement.remove();
-        $$('.auth a').forEach(a => a.hidden = true);
+        $$('.auth a').forEach((a) => a.hidden = true);
         const next = el('button', 'btn go', 'I saved them');
         $('.btn.go').replaceWith(next);
         next.onclick = () => r.signed_in ? route().catch(fail) : login();
@@ -169,21 +169,21 @@ async function servers() {
     const cards = list.map(serverCard);
     const chips = $$('.chip');
     function filter() {
-        const want = chips.findIndex(c => c.getAttribute('aria-pressed') === 'true'), q = $('#sf').value.toLowerCase();
-        cards.forEach(c => c.card.hidden = !c.name.includes(q) || (want === 1 && c.card.dataset.on !== 'true') || (want === 2 && c.card.dataset.on === 'true'));
-        const none = cards.every(c => c.card.hidden);
+        const want = chips.findIndex((c) => c.getAttribute('aria-pressed') === 'true'), q = $('#sf').value.toLowerCase();
+        cards.forEach((c) => c.card.hidden = !c.name.includes(q) || (want === 1 && c.card.dataset.on !== 'true') || (want === 2 && c.card.dataset.on === 'true'));
+        const none = cards.every((c) => c.card.hidden);
         $('.sg + .muted')?.toggleAttribute('hidden', !none);
         if (none && $('.sg + .muted'))
             $('.sg + .muted').textContent = cards.length ? 'No servers match.' : me.is_admin ? 'No servers yet. Create the first one with New server.' : 'No servers have been shared with you yet.';
     }
-    chips.forEach(c => c.onclick = () => { chips.forEach(o => o.setAttribute('aria-pressed', o === c)); filter(); });
+    chips.forEach((c) => c.onclick = () => { chips.forEach((o) => o.setAttribute('aria-pressed', o === c)); filter(); });
     $('#sf').oninput = filter;
     onserverstate = filter;
-    $('.sg').replaceChildren(...cards.map(c => c.card));
+    $('.sg').replaceChildren(...cards.map((c) => c.card));
     const empty = el('p', 'muted');
     empty.setAttribute('role', 'status');
     $('.sg').after(empty);
-    const poll = () => cards.forEach(c => c.refresh().catch(fail));
+    const poll = () => cards.forEach((c) => c.refresh().catch(fail));
     filter();
     poll();
     timer = setInterval(() => away() || poll(), 3000);
