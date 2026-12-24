@@ -111,6 +111,9 @@ td .btn{margin-left:var(--space-3)}
 .acts{display:flex;gap:var(--space-3);flex-wrap:wrap}
 .serverlink{color:inherit;font-weight:600;overflow-wrap:anywhere;min-width:0}
 .console{max-height:60vh;overflow:auto}
+.chart{width:100%;height:120px;color:var(--success)}
+.chart polyline{fill:none;stroke:currentColor;stroke-width:2;vector-effect:non-scaling-stroke}
+.scroll-x{overflow-x:auto}
 .btn.danger{border-color:var(--danger);color:var(--danger)}
 .pill.warn{border-color:var(--warning);color:var(--warning)}
 .pill.bad{border-color:var(--danger);color:var(--danger)}

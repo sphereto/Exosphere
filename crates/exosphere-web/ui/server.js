@@ -8,12 +8,14 @@ function frame(s, page, template = page) {
         const t = a.textContent.trim().toLowerCase();
         if (t === 'console')
             a.href = '#' + s.id;
-        else if (['files', 'startup', 'backups', 'network', 'schedules', 'users', 'players', 'activity', 'settings'].includes(t))
+        else if (['files', 'startup', 'backups', 'network', 'schedules', 'users', 'players', 'activity', 'settings', 'metrics'].includes(t))
             a.href = `#${s.id}/${t}`;
         else
             a.hidden = true;
         if ((t === 'network' || t === 'players') && s.kind === 'custom')
             a.hidden = true; // as in the bot pages
+        if (t === 'metrics' && !s.permissions.includes('metrics.read'))
+            a.hidden = true;
         a.classList.toggle('on', t === (page === 'editor' ? 'files' : page));
     });
     const crumb = $('[aria-label=Breadcrumb]');
@@ -155,7 +157,7 @@ async function route() {
     document.title = me.network_name || 'Exosphere';
     if (location.hash.startsWith('#!')) {
         const page = location.hash.slice(2);
-        return page === 'account' ? accountPage() : page === 'admin/settings' && me.is_admin ? panelSettingsPage() : page.startsWith('admin') && me.is_admin ? newServerPage() : servers();
+        return page === 'account' ? accountPage() : page === 'admin/host' && me.is_admin ? hostPage() : page === 'admin/settings' && me.is_admin ? panelSettingsPage() : page.startsWith('admin') && me.is_admin ? newServerPage() : servers();
     }
     const [id, page, dir = ''] = location.hash.slice(1).split('/');
     if (!id)
@@ -165,7 +167,7 @@ async function route() {
         location.hash = '';
         return;
     }
-    const other = { startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage, settings: settingsPage, activity: activityPage, players: playersPage };
+    const other = { metrics: metricsPage, startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage, settings: settingsPage, activity: activityPage, players: playersPage };
     const sub = Object.hasOwn(other, page ?? '') ? other[page] : undefined;
     if (sub)
         return sub(s);

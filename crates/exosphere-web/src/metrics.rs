@@ -401,6 +401,13 @@ pub(crate) async fn host(
         .await?
         .map_err(server_err)?;
     let (mut memory, mut cores, mut disk_gib) = (0u64, 0u64, 0u64);
+    let list: Vec<_> = servers
+        .iter()
+        .map(|(s, _)| {
+            json!({ "name": s.name, "memory_mib": s.limits.memory_mib,
+                "cpu_cores": s.limits.cpu_cores, "disk_gib": s.limits.disk_gib })
+        })
+        .collect();
     for (s, _) in &servers {
         memory += s.limits.memory_mib;
         cores += u64::from(s.limits.cpu_cores);
@@ -437,6 +444,7 @@ pub(crate) async fn host(
             "memory_total": system.as_ref().map(System::total_memory),
             "disk": disk.map(|(total, free)| json!({ "total": total, "free": free })),
             "budget": budget,
+            "servers": list,
             "allocated": { "memory_mib": memory, "cpu_cores": cores, "disk_gib": disk_gib },
         }),
     ))

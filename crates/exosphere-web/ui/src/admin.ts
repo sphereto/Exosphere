@@ -34,6 +34,9 @@ async function newServerPage() {
   const settings = ds.button('Panel settings', 'secondary', true);
   settings.onclick = () => location.hash = '!admin/settings';
   $('.wrap > :first-child').append(settings);
+  const host = ds.button('Host resources', 'secondary', true);
+  host.onclick = () => location.hash = '!admin/host';
+  $('.wrap > :first-child').append(host);
   const radios = $$('input[type=radio]'), owner = $('#no'), types = ['java', 'bedrock', 'custom', 'custom'];
   owner.replaceChildren(...users.filter((u: any) => !u.is_admin && !u.disabled).map((u: any) => new Option(u.username, u.username)));
   for (const [id, start, text] of <[string, number, (v: any) => string][]>[['#rm', 4, (v: any) => v + ' GiB'], ['#rc', 2, (v: any) => v + (v > 1 ? ' cores' : ' core')], ['#rd', 20, (v: any) => v + ' GiB']]) {

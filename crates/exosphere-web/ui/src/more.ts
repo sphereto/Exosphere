@@ -78,3 +78,96 @@ async function playersPage(s: Server, chosen?: any) {
       may ? button('Remove', async () => await ds.confirm(`Remove ${who}?`) && api(base + '/remove', { list, name: who }).then(() => playersPage(s, list)).catch(fail)) : '');
   }
 }
+
+const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1) + ' GiB';
+
+/** A titled card; `body` is stacked under the heading. */
+function statCard(title: string, ...body: Node[]) {
+  const card = el('section', 'card'), pad = el('div', 'pad stack');
+  pad.append(el('h2', 'title', title), ...body);
+  card.append(pad);
+  return card;
+}
+
+/** A line over the chosen time. Gaps in the samples are joined. */
+function chart(points: [number, number][], from: number, to: number, top: number, label: string) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'), line = document.createElementNS(ns, 'polyline');
+  svg.setAttribute('class', 'chart');
+  svg.setAttribute('viewBox', '0 0 1000 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  line.setAttribute('points', points.map(([t, v]) => `${1000 * (t - from) / (to - from)},${100 - 98 * Math.min(1, v / top)}`).join(' '));
+  svg.append(line);
+  return svg;
+}
+
+async function metricsPage(s: Server) {
+  frame(s, 'metrics', 'activity');
+  const wrap = $('.wrap'), bar = el('div', 'acts'), out = el('div', 'stack');
+  while (wrap.children.length > 1) wrap.lastElementChild.remove();
+  let hours = 1;
+  const draw = async () => {
+    const d = await api(`/api/servers/${s.id}/metrics`);
+    if (!out.isConnected) return;
+    const to = Math.floor(Date.now() / 1000), from = to - hours * 3600;
+    const seen = d.samples.filter((p: any) => p.t >= from);
+    const cores = d.limits.cpu_cores || 1, memory = d.limits.memory_mib * 2 ** 20;
+    const graph = (title: string, values: number[], top: number, show: (v: number) => string) => {
+      if (!values.length) return statCard(title, el('p', 'muted', 'Nothing recorded in this time.'));
+      const sum = `Now ${d.current ? show(values[values.length - 1]) : 'offline'} · Average ${show(values.reduce((a, b) => a + b, 0) / values.length)} · Peak ${show(Math.max(...values))}`;
+      return statCard(title, el('p', 'muted', sum), chart(seen.map((p: any, i: number) => [p.t, values[i]]), from, to, top || Math.max(...values, 1), `${title}: ${sum}`));
+    };
+    out.replaceChildren(
+      graph('CPU', seen.map((p: any) => p.cpu / cores), 100, v => v.toFixed(0) + '%'),
+      graph('Memory', seen.map((p: any) => p.memory), memory, gib));
+  };
+  for (const h of [1, 6, 24]) {
+    const b = ds.button(h === 1 ? '1 hour' : h + ' hours', h === 1 ? 'primary' : 'secondary', true);
+    b.setAttribute('aria-pressed', String(h === 1));
+    b.onclick = () => {
+      hours = h;
+      for (const other of bar.querySelectorAll('button')) {
+        other.classList.toggle('go', other === b);
+        other.setAttribute('aria-pressed', String(other === b));
+      }
+      draw().catch(fail);
+    };
+    bar.append(b);
+  }
+  const csv = el('a', 'btn sm', 'Export CSV');
+  csv.href = `/api/servers/${s.id}/metrics/export`;
+  csv.download = '';
+  bar.append(csv);
+  wrap.append(bar, out);
+  await draw();
+  if (out.isConnected) timer = setInterval(() => draw().catch(fail), 10000);
+}
+
+async function hostPage() {
+  const d = await api('/api/admin/host');
+  show('account'); globalTabs('Admin'); account();
+  const wrap = $('.wrap');
+  while (wrap.children.length > 1) wrap.lastElementChild.remove();
+  const b = d.budget, a = d.allocated;
+  const of = (used: number, total: number | undefined, unit: string) =>
+    el('p', 'title', total ? `${used} of ${total} ${unit}` : `${used} ${unit}`);
+  const table = el('table', 'tbl'), scroll = el('div', 'scroll-x');
+  const row = (tag: string, cells: string[]) => {
+    const tr = el('tr');
+    tr.append(...cells.map(c => el(tag, '', c)));
+    table.append(tr);
+  };
+  row('th', ['Server', 'Memory', 'CPU cores', 'Disk limit']);
+  for (const s of d.servers) row('td', [s.name, gib(s.memory_mib * 2 ** 20), String(s.cpu_cores), s.disk_gib + ' GiB']);
+  scroll.append(table);
+  const back = ds.button('New server', 'secondary', true);
+  back.onclick = () => location.hash = '!admin';
+  wrap.append(back,
+    statCard('Memory allocated', of(a.memory_mib / 1024, b && (b.memory_mib - b.reserved_memory_mib) / 1024, 'GiB'),
+      el('p', 'muted', b ? `${b.reserved_memory_mib / 1024} GiB is kept for Windows.` : 'No host budget is set.')),
+    statCard('CPU cores allocated', of(a.cpu_cores, b?.cpu_cores, 'cores')),
+    statCard('Disk limits', of(a.disk_gib, b?.disk_gib, 'GiB')),
+    statCard('Servers on this PC', scroll));
+}
