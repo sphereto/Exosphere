@@ -24,7 +24,7 @@ function show(id) {
 function fail(e) {
   if (e.status === 401 && $('.app')) return login();
   let p = $('#err');
-  if (!p) { p = el('p'); p.id = 'err'; p.setAttribute('role', 'alert'); p.style.cssText = 'margin:0;color:#f85149'; ($('.auth .card') || $('.ch') || $('.hero') || $('.wrap')).append(p); }
+  if (!p) { p = el('p'); p.id = 'err'; p.setAttribute('role', 'alert'); ($('.auth .card') || $('.ch') || $('.hero') || $('.wrap')).append(p); }
   p.textContent = e.message;
 }
 function submit(button, fn) {

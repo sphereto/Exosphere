@@ -35,6 +35,6 @@ Dark and monochrome, taken from the design mockup.
 
 Edit `ui/src/`, then run `npm ci && npm run build` in `ui/`. Commit the compiled `.js`: building the panel needs only Rust. CI fails if the two differ. The compiler is not in strict mode yet.
 
-## Not yet moved over
+## No inline styles
 
-Older inline styles in `index.html` and in the scripts still carry their own values.
+The security policy refuses `style="…"` and `style.cssText`; add a class. Setting one property from a script (`el.style.width`) still works. Some pixel sizes in the `u-` classes are not yet tokens.

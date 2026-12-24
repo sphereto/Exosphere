@@ -46,3 +46,22 @@ fn colours_are_written_only_in_the_tokens() {
         "use a token from :root"
     );
 }
+
+/// The security policy refuses inline styles, so one would silently do nothing.
+#[test]
+fn pages_and_scripts_use_no_inline_styles() {
+    let sources = [
+        include_str!("../ui/index.html"),
+        include_str!("../ui/app.js"),
+        include_str!("../ui/server.js"),
+        include_str!("../ui/manage.js"),
+        include_str!("../ui/more.js"),
+        include_str!("../ui/admin.js"),
+        include_str!("../ui/people.js"),
+        include_str!("../ui/accounts.js"),
+        include_str!("../ui/ds.js"),
+    ];
+    for text in sources {
+        assert!(!text.contains("style=") && !text.contains("cssText"));
+    }
+}

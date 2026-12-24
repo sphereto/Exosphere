@@ -31,7 +31,6 @@ function fail(e) {
         p = el('p');
         p.id = 'err';
         p.setAttribute('role', 'alert');
-        p.style.cssText = 'margin:0;color:#f85149';
         ($('.auth .card') || $('.ch') || $('.hero') || $('.wrap')).append(p);
     }
     p.textContent = e.message;
