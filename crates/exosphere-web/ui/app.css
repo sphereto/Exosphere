@@ -172,3 +172,13 @@ td .btn{margin-left:var(--space-3)}
 .u-dot.u-dot{width:7px;height:7px;border-radius:50%;background:var(--success)}
 .command:focus-visible.command{outline:2px solid var(--focus);outline-offset:2px}
 .filename{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left;min-height:var(--control-sm)}
+.u-meta.u-meta{color:var(--text-muted);font-size:12px}
+.u-soft.u-soft{color:var(--text-muted)}
+.u-secondary.u-secondary{color:var(--text-secondary)}
+.u-stats.u-stats{display:flex;align-items:center;gap:40px;flex-wrap:wrap;padding:14px 24px}
+.u-stack-tight.u-stack-tight{display:flex;flex-direction:column;gap:2px}
+.u-inline-actions.u-inline-actions{display:flex;gap:8px}
+.u-text-lg.u-text-lg{font-size:16px}
+.u-narrow.u-narrow{width:220px;min-height:40px}
+.u-fill-24.u-fill-24{width:24%}
+.u-fill-60.u-fill-60{width:60%}
