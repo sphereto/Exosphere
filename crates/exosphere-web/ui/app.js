@@ -121,6 +121,45 @@ function account() {
     avatar.style.cursor = 'pointer';
     avatar.onclick = () => api('/api/logout', {}).then(login, fail);
 }
+let onserverstate = () => { };
+addEventListener('server-state', () => onserverstate());
+/** One server on the list: name, state, kind and the power actions allowed. */
+function serverCard(s) {
+    const card = el('article', 'sub stack'), head = el('div', 'line'), acts = el('div', 'acts');
+    const link = el('a', 'serverlink', s.name), state = ds.pill('Checking');
+    link.href = '#' + s.id;
+    head.append(link, state);
+    card.append(head, el('span', 'muted', kinds[s.kind] || s.kind), acts);
+    const button = (label, action, primary = false) => {
+        const b = ds.button(label, primary ? 'primary' : 'secondary', true);
+        b.setAttribute('aria-label', `${label} ${s.name}`);
+        b.onclick = async () => {
+            b.disabled = true; // one press, one request
+            try {
+                await api(`/api/servers/${s.id}/power`, { action });
+                await refresh();
+            }
+            catch (e) {
+                fail(e);
+            }
+            b.disabled = false;
+        };
+        if (s.permissions.includes('power.' + action))
+            acts.append(b);
+        return b;
+    };
+    const start = button('Start', 'start', true), stop = button('Stop', 'stop');
+    async function refresh() {
+        const on = (await api(`/api/servers/${s.id}/status`)).state === 'running';
+        card.dataset.on = String(on);
+        state.textContent = on ? 'Running' : 'Offline';
+        state.classList.toggle('ok', on);
+        start.hidden = on;
+        stop.hidden = !on;
+        dispatchEvent(new Event('server-state'));
+    }
+    return { card, refresh, name: s.name.toLowerCase() };
+}
 async function servers() {
     const list = (await api('/api/servers')).servers;
     show('servers');
@@ -128,43 +167,25 @@ async function servers() {
     const create = $('.ch .btn');
     create.hidden = !me.is_admin;
     create.onclick = () => location.hash = '!admin/new';
-    const cards = list.map(s => {
-        const card = el('article', 'sub'), head = el('div', 'row'), pill = el('span', 'pill', '…'), acts = el('div');
-        const link = el('a', '', s.name);
-        link.href = '#' + s.id;
-        link.style.color = 'inherit';
-        head.append(link, pill);
-        acts.style.cssText = 'display:flex;gap:8px';
-        card.append(head, el('span', '', kinds[s.kind] || s.kind), acts);
-        const button = (label, action, cls) => {
-            const b = el('button', cls, label);
-            b.type = 'button';
-            b.onclick = () => api(`/api/servers/${s.id}/power`, { action }).then(refresh, fail);
-            if (s.permissions.includes('power.' + action))
-                acts.append(b);
-            return b;
-        };
-        const start = button('Start', 'start', 'btn sm go'), stop = button('Stop', 'stop', 'btn sm');
-        async function refresh() {
-            const on = (await api(`/api/servers/${s.id}/status`)).state === 'running';
-            card.dataset.on = on;
-            pill.textContent = on ? 'Running' : 'Offline';
-            pill.classList.toggle('ok', on);
-            start.hidden = on;
-            stop.hidden = !on;
-            filter();
-        }
-        return { card, refresh, name: s.name.toLowerCase() };
-    });
+    const cards = list.map(serverCard);
     const chips = $$('.chip');
     function filter() {
         const want = chips.findIndex(c => c.getAttribute('aria-pressed') === 'true'), q = $('#sf').value.toLowerCase();
         cards.forEach(c => c.card.hidden = !c.name.includes(q) || (want === 1 && c.card.dataset.on !== 'true') || (want === 2 && c.card.dataset.on === 'true'));
+        const none = cards.every(c => c.card.hidden);
+        $('.sg + .muted')?.toggleAttribute('hidden', !none);
+        if (none && $('.sg + .muted'))
+            $('.sg + .muted').textContent = cards.length ? 'No servers match.' : me.is_admin ? 'No servers yet. Create the first one with New server.' : 'No servers have been shared with you yet.';
     }
     chips.forEach(c => c.onclick = () => { chips.forEach(o => o.setAttribute('aria-pressed', o === c)); filter(); });
     $('#sf').oninput = filter;
+    onserverstate = filter;
     $('.sg').replaceChildren(...cards.map(c => c.card));
+    const empty = el('p', 'muted');
+    empty.setAttribute('role', 'status');
+    $('.sg').after(empty);
     const poll = () => cards.forEach(c => c.refresh().catch(fail));
+    filter();
     poll();
     timer = setInterval(() => away() || poll(), 3000);
 }

@@ -108,6 +108,9 @@ td .btn{margin-left:var(--space-3)}
 .line{display:flex;justify-content:space-between;align-items:center;gap:var(--space-5);min-height:var(--control-sm);flex-wrap:wrap}
 .title{margin:0;font-size:var(--text-md)}
 .muted{margin:0;color:var(--text-muted);font-size:var(--text-sm)}
+.acts{display:flex;gap:var(--space-3);flex-wrap:wrap}
+.serverlink{color:inherit;font-weight:600;overflow-wrap:anywhere;min-width:0}
+.console{max-height:60vh;overflow:auto}
 .btn.danger{border-color:var(--danger);color:var(--danger)}
 .pill.warn{border-color:var(--warning);color:var(--warning)}
 .pill.bad{border-color:var(--danger);color:var(--danger)}

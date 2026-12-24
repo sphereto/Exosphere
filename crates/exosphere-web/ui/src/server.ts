@@ -16,7 +16,7 @@ function frame(s, page, template = page) {
 }
 function consolePage(s) {
   frame(s, 'console');
-  const can = p => s.permissions.includes(p), log = $('.log'), box = log.parentElement, cmd = $('#cmd'), pill = el('span', 'pill', '…');
+  const can = p => s.permissions.includes(p), log = $('.log'), box = log.parentElement, cmd = $('#cmd'), pill = ds.pill('Connecting');
   $('h1').textContent = s.name; $('.hero .mono').textContent = kinds[s.kind] || s.kind;
   $$('.hero .btn').forEach(b => {
     const action = b.textContent.trim().toLowerCase();
@@ -25,7 +25,7 @@ function consolePage(s) {
   });
   $('.row > span:last-child', log.closest('section')).replaceChildren(pill);
   if (!can('console.view')) { log.closest('section').hidden = true; return; }
-  box.style.cssText += ';max-height:60vh;overflow:auto';
+  box.classList.add('console');
   cmd.parentElement.hidden = !can('console.send');
   const add = text => {
     const end = box.scrollHeight - box.scrollTop - box.clientHeight < 30;

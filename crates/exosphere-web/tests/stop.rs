@@ -55,7 +55,8 @@ fn start(dir: &Path, extra: &[&str]) -> Panel {
         log,
     };
     for _ in 0..200 {
-        if panel.said("admin door:") {
+        // The whole line: an earlier note also mentions "the admin door:".
+        if panel.said("admin door:  http://") {
             return panel;
         }
         std::thread::sleep(Duration::from_millis(50));
