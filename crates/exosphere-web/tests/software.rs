@@ -100,6 +100,15 @@ fn config(dir: &std::path::Path, contact: Option<&str>) -> WebConfig {
 
 const INSTALL: &str = "/api/admin/servers/survival/software";
 
+/// A server with no owner, where the administrator accepts the EULA.
+fn unowned(w: &World) -> Site {
+    let (mut admin, ..) = bootstrap(w);
+    make_user(&mut admin, "alice");
+    let r = new_server(&mut admin, "survival", None);
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    admin
+}
+
 fn request(accept: bool) -> serde_json::Value {
     json!({"software": "vanilla", "version": "1.21.4", "accept_eula": accept})
 }
@@ -136,7 +145,7 @@ async fn the_administrator_lists_versions_and_installs_one() {
     let tmp = tempfile::tempdir().unwrap();
     let w = World::new(config(tmp.path(), None));
     w.shared.use_catalog(publisher(tmp.path()).await);
-    let mut admin = with_server(&w);
+    let mut admin = unowned(&w);
     let folder = tmp.path().join("servers/survival");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("eula.txt"), "#kept\neula=false\n").unwrap();
@@ -190,26 +199,26 @@ async fn what_cannot_be_installed_is_refused_and_nothing_changes() {
 
     let r = admin.post_csrf(
         INSTALL,
-        json!({"software": "spigot", "version": "1.21.4", "accept_eula": true}),
+        json!({"software": "spigot", "version": "1.21.4", "accept_eula": false}),
     );
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     let r = admin.post_csrf(
         INSTALL,
-        json!({"software": "vanilla", "version": "0.0.0", "accept_eula": true}),
+        json!({"software": "vanilla", "version": "0.0.0", "accept_eula": false}),
     );
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
-    let r = admin.post_csrf("/api/admin/servers/nothing/software", request(true));
+    let r = admin.post_csrf("/api/admin/servers/nothing/software", request(false));
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     // Not for anyone but the administrator.
     let mut alice = login_user(&w, "alice");
-    let r = alice.post_csrf(INSTALL, request(true));
+    let r = alice.post_csrf(INSTALL, request(false));
     assert_ne!(r.status, StatusCode::OK);
     assert_eq!(std::fs::read(folder.join("server.jar")).unwrap(), b"jar");
 
     // Not while it runs.
     let r = alice.post_csrf("/api/servers/survival/power", json!({"action": "start"}));
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    let r = admin.post_csrf(INSTALL, request(true));
+    let r = admin.post_csrf(INSTALL, request(false));
     assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
     assert_eq!(std::fs::read(folder.join("server.jar")).unwrap(), b"jar");
     alice.post_csrf("/api/servers/survival/power", json!({"action": "kill"}));
@@ -232,7 +241,7 @@ async fn nothing_else_touches_the_server_while_software_is_installed() {
         let runtime = tokio::runtime::Handle::current();
         move || {
             let _inside = runtime.enter();
-            admin.post_csrf(INSTALL, request(true))
+            admin.post_csrf(INSTALL, request(false))
         }
     });
     gate.arrived.acquire().await.unwrap().forget();
@@ -269,7 +278,9 @@ async fn links_planted_in_the_folder_are_not_written_through() {
     let tmp = tempfile::tempdir().unwrap();
     let w = World::new(config(tmp.path(), None));
     w.shared.use_catalog(publisher(tmp.path()).await);
-    let mut admin = with_server(&w);
+    let (mut admin, ..) = bootstrap(&w);
+    let r = new_server(&mut admin, "survival", None);
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
     let folder = tmp.path().join("servers/survival");
     std::fs::create_dir_all(&folder).unwrap();
     let outside = tmp.path().join("outside.txt");
@@ -293,4 +304,37 @@ async fn links_planted_in_the_folder_are_not_written_through() {
     let r = admin.post_csrf(INSTALL, request(true));
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep me");
     assert_ne!(r.status, StatusCode::OK, "{:?}", r.body);
+}
+
+/// The EULA is the owner's decision, not the administrator's.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_owner_accepts_the_eula() {
+    let tmp = tempfile::tempdir().unwrap();
+    let w = World::new(config(tmp.path(), None));
+    w.shared.use_catalog(publisher(tmp.path()).await);
+    let (mut admin, ..) = bootstrap(&w);
+    make_user(&mut admin, "alice");
+    let mut alice = login_user(&w, "alice");
+    let r = admin.post_csrf(
+        "/api/admin/servers",
+        json!({"id": "survival", "name": "Survival", "kind": "java",
+            "memory_mib": 1024, "cpu_cores": 1, "disk_gib": 2, "owner": "alice"}),
+    );
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let folder = tmp.path().join("servers/survival");
+    std::fs::create_dir_all(&folder).unwrap();
+    let eula = "/api/servers/survival/eula";
+
+    let r = admin.post_csrf(INSTALL, request(true));
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{:?}", r.body);
+    let r = admin.post_csrf(INSTALL, request(false));
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert!(!folder.join("eula.txt").exists());
+
+    let r = admin.post_csrf(eula, json!({}));
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{:?}", r.body);
+    assert_eq!(alice.get(eula).body["needed"], true);
+    let r = alice.post_csrf(eula, json!({}));
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(alice.get(eula).body["needed"], false);
 }

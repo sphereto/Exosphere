@@ -171,7 +171,7 @@ async function route() {
     const sub = Object.hasOwn(other, page ?? '') ? other[page] : undefined;
     if (sub)
         return sub(s);
-    return page === 'files' ? filesPage(s, decodeURIComponent(dir)) : consolePage(s);
+    return page === 'files' ? filesPage(s, decodeURIComponent(dir)) : (consolePage(s), eulaCard(s));
 }
 // A new emailed link in the same tab only changes the part after #, so load it afresh.
 addEventListener('hashchange', () => linked ? location.reload() : $('.auth') || route().catch(fail));

@@ -202,3 +202,36 @@ async function hostPage() {
     back.onclick = () => location.hash = '!admin';
     wrap.append(back, statCard('Memory allocated', of(a.memory_mib / 1024, b && (b.memory_mib - b.reserved_memory_mib) / 1024, 'GiB'), el('p', 'muted', b ? `${b.reserved_memory_mib / 1024} GiB is kept for Windows.` : 'No host budget is set.')), statCard('CPU cores allocated', of(a.cpu_cores, b?.cpu_cores, 'cores')), statCard('Disk limits', of(a.disk_gib, b?.disk_gib, 'GiB')), statCard('Servers on this PC', scroll));
 }
+/** Shown on the console until the Minecraft EULA is accepted. */
+async function eulaCard(s) {
+    if (s.kind !== 'java')
+        return;
+    const d = await api(`/api/servers/${s.id}/eula`).catch(() => null);
+    const wrap = $('.wrap');
+    if (!d?.needed || location.hash !== '#' + s.id)
+        return;
+    const link = el('a', '', 'Read the Minecraft EULA');
+    link.href = d.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const card = statCard('Minecraft EULA', link);
+    if (d.can_accept) {
+        const accept = ds.button('I accept the EULA', 'primary', true);
+        accept.onclick = async () => {
+            accept.disabled = true;
+            try {
+                await api(`/api/servers/${s.id}/eula`, {});
+                card.remove();
+            }
+            catch (e) {
+                fail(e);
+                accept.disabled = false;
+            }
+        };
+        card.lastElementChild.append(accept);
+    }
+    else {
+        card.lastElementChild.append(el('p', 'muted', 'The server cannot run until its owner accepts it.'));
+    }
+    wrap.firstElementChild.after(card);
+}

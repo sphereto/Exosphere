@@ -299,6 +299,10 @@ fn build(st: AppState) -> Router {
         .route("/api/servers/{id}/rename", post(server_rename))
         .route("/api/servers/{id}/reinstall", post(settings::reinstall))
         .route("/api/servers/{id}/status", get(power::status))
+        .route(
+            "/api/servers/{id}/eula",
+            get(software::eula).post(software::accept_eula),
+        )
         .route("/api/servers/{id}/power", post(power::power))
         .route("/api/servers/{id}/console", get(console::console))
         .route("/api/servers/{id}/files", get(files::list))

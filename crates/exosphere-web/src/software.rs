@@ -16,8 +16,11 @@ use exosphere_store::ServerKind;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::require_session;
 use crate::runtime::{begin_job, Job};
 use crate::{ok, parse, require_admin, server_err, store_err, with_auth, ApiError, AppState};
+use axum::extract::ConnectInfo;
+use std::net::SocketAddr;
 
 const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
 
@@ -146,17 +149,26 @@ pub(crate) async fn install(
     let body: InstallBody = parse(&body)?;
     let software = software_of(&body.software)?;
     allowed(&st, software)?;
-    if !body.accept_eula {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            format!("accept the Minecraft EULA ({EULA_URL}) with \"accept_eula\": true"),
-        ));
-    }
     let wanted = id.clone();
     let server = with_auth(&st, move |a, _| a.store().server_by_id(&wanted))
         .await?
         .map_err(server_err)?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not found"))?;
+    // The EULA is the owner's to accept. An administrator installing for
+    // someone else leaves it to them.
+    let mine = decides_eula(server.owner_id, me, true);
+    if mine && !body.accept_eula {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!("accept the Minecraft EULA ({EULA_URL}) with \"accept_eula\": true"),
+        ));
+    }
+    if !mine && body.accept_eula {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "only the server's owner can accept the Minecraft EULA",
+        ));
+    }
     if server.kind != ServerKind::Java {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -197,7 +209,7 @@ pub(crate) async fn install(
         .await
         .map_err(software_err)?;
     let target = folder.clone();
-    tokio::task::spawn_blocking(move || write_eula(&target))
+    tokio::task::spawn_blocking(move || if mine { write_eula(&target) } else { Ok(()) })
         .await
         .map_err(|e| ApiError::internal(&e))?
         .map_err(|e| {
@@ -242,4 +254,98 @@ pub(crate) async fn install(
             "java_major": resolved.java_major,
         }),
     ))
+}
+
+/// Whether this person is the one who accepts for the server: its owner, or an
+/// administrator when it has none.
+fn decides_eula<T: PartialEq>(owner: Option<T>, me: T, is_admin: bool) -> bool {
+    owner.map_or(is_admin, |o| o == me)
+}
+
+fn eula_accepted(folder: &FsPath) -> bool {
+    FileRoot::new(folder.to_path_buf(), FileLimits::default())
+        .and_then(|root| root.read("eula.txt"))
+        .is_ok_and(|b| {
+            String::from_utf8_lossy(&b)
+                .lines()
+                .any(|l| l.trim() == "eula=true")
+        })
+}
+
+/// The server's folder and whether `me` accepts for it. Refused to anyone who
+/// has no access to the server.
+async fn eula_of(
+    st: &AppState,
+    headers: &HeaderMap,
+    id: &str,
+    write: bool,
+) -> Result<(std::path::PathBuf, bool), ApiError> {
+    let (_, info) = require_session(st, headers, write).await?;
+    let (me, is_admin, sid) = (info.user.id, info.user.is_admin, id.to_string());
+    let server = with_auth(st, move |a, _| {
+        a.store().access(me, &sid)?;
+        a.store().server_by_id(&sid)
+    })
+    .await?
+    .map_err(server_err)?
+    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not found"))?;
+    let runtime = st
+        .shared
+        .cfg
+        .runtime
+        .as_ref()
+        .filter(|_| server.kind == ServerKind::Java);
+    let runtime = runtime.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not found"))?;
+    Ok((
+        runtime.data_root.join(&server.id),
+        decides_eula(server.owner_id, me, is_admin),
+    ))
+}
+
+pub(crate) async fn eula(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let (folder, can_accept) = eula_of(&st, &headers, &id, false).await?;
+    let jar = st.shared.cfg.runtime.as_ref().map(|r| folder.join(&r.jar));
+    let needed = jar.is_some_and(|j| j.is_file()) && !eula_accepted(&folder);
+    Ok(ok(
+        StatusCode::OK,
+        json!({ "needed": needed, "can_accept": can_accept, "url": EULA_URL }),
+    ))
+}
+
+pub(crate) async fn accept_eula(
+    State(st): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let (folder, can_accept) = eula_of(&st, &headers, &id, true).await?;
+    if !can_accept {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "only the server's owner can accept the Minecraft EULA",
+        ));
+    }
+    tokio::task::spawn_blocking(move || write_eula(&folder))
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                format!("eula.txt could not be written: {e}"),
+            )
+        })?;
+    let (user, ip) = (
+        require_session(&st, &headers, true).await?.1.user.id,
+        peer.ip().to_string(),
+    );
+    with_auth(&st, move |a, now| {
+        a.store().audit(Some(user), "eula_accepted", &id, &ip, now)
+    })
+    .await?
+    .map_err(store_err)?;
+    Ok(ok(StatusCode::OK, json!({ "status": "ok" })))
 }

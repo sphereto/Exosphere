@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 - The content security policy no longer allows inline styles.
 
+### Changed
+- Only a server's owner can accept the Minecraft EULA (the administrator when it has none). An administrator installing software for someone else leaves `eula.txt` alone, and the owner accepts on the console page.
+
 ### Fixed
 - A server can no longer be deleted while software is being installed, or during a reinstall, restore or backup.
 - A server can no longer be started, reinstalled, restored or backed up while its software is being installed.

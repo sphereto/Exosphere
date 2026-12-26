@@ -2,11 +2,10 @@
 // Starts the real panel, signs in with two-step codes, opens every page in a
 // real browser and fails on any script error, blocked style or broken layout.
 import { spawn } from 'node:child_process';
-import { createHmac } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { launch, signUp } from './panel.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'exo-e2e-'));
 const exe = process.platform === 'win32' ? '.exe' : '';
@@ -20,37 +19,10 @@ const panel = spawn(bin, ['--db', join(dir, 'panel.db'), '--data-dir', join(dir,
   { stdio: ['ignore', 'inherit', 'inherit'] });
 let browser;
 
-function totp(secret) {
-  let bits = '';
-  for (const c of secret.replace(/=/g, '')) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0');
-  const key = Buffer.from(bits.match(/.{8}/g).map(b => parseInt(b, 2)));
-  const step = Buffer.alloc(8);
-  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const mac = createHmac('sha1', key).update(step).digest();
-  const at = mac[mac.length - 1] & 15;
-  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1e6).padStart(6, '0');
-}
-
 try {
-  browser = await chromium.launch(process.env.CHROME_PATH
-    ? { executablePath: process.env.CHROME_PATH, args: ['--no-sandbox', '--no-zygote'] }
-    : { channel: 'chrome' });
+  browser = await launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const post = async (path, data, csrf) => {
-    const reply = await context.request.post(admin + path,
-      { data, headers: { origin: admin, ...(csrf && { 'x-csrf-token': csrf }) } });
-    if (!reply.ok()) throw new Error(`${path}: ${reply.status()} ${await reply.text()}`);
-    return reply.json();
-  };
-  for (let i = 0; ; i++) {
-    try { await context.request.get(admin + '/'); break; }
-    catch (e) { if (i > 50) throw e; await new Promise(r => setTimeout(r, 200)); }
-  }
-  const account = { username: 'boss', password: 'correct horse battery staple 9' };
-  await post('/api/setup', account);
-  await post('/api/login', account);
-  const { secret } = await post('/api/2fa/start', {});
-  const { csrf } = await post('/api/2fa/confirm', { code: totp(secret) });
+  const { post, csrf } = await signUp(context, admin);
   await post('/api/admin/servers', { id: 'survival', name: 'Survival', kind: 'java',
     memory_mib: 1024, cpu_cores: 1, disk_gib: 2, owner: null }, csrf);
   writeFileSync(join(dir, 'servers', 'survival', 'notes.txt'), 'hello');
