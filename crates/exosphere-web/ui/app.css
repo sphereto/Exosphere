@@ -221,3 +221,6 @@ td .btn{margin-left:var(--space-3)}
 .u-logo-lg.u-logo-lg{width:44px;height:44px;border-radius:14px;background:var(--text)}
 #err{margin:0;color:var(--danger)}
 .u-editor-text.u-editor-text:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+/* A long page scrolls; it does not squash the cards above. */
+.wrap>*{flex-shrink:0}
+.wrap>.btn{align-self:flex-start}

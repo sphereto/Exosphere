@@ -8,157 +8,30 @@ on:
 permissions:
   contents: read
 
-jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      # The Windows leg is what proves the Job Object code compiles and the
-      # path-sandbox rules hold on NTFS. The process tests that need /bin/sh
-      # are unix-only; docs/POC-RUNBOOK.md covers the Windows runtime checks.
-      - run: cargo test --workspace
-        env:
-          # Lets the Windows leg create and remove a real local account.
-          EXOSPHERE_TEST_ACCOUNTS: "1"
-      - name: Agent service installs, answers and uninstalls
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          cargo build -p exosphere-agent
-          $agent = './target/debug/exosphere-agent.exe'
-          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-          & $agent install --data-root "$env:RUNNER_TEMP\servers" --panel-sid $sid
-          Start-Sleep -Seconds 5
-          & $agent check
-          & $agent uninstall
-      - name: Setup wizard installs everything without asking
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          cargo build -p exosphere-agent -p exosphere-web
-          try {
-            ./target/debug/exosphere-setup.exe --unattended --no-launch
-            ./target/debug/exosphere-agent.exe check
-            $up = $false
-            for ($i = 0; $i -lt 40 -and -not $up; $i++) {
-              try { $c = [Net.Sockets.TcpClient]::new('127.0.0.1', 8745); $c.Close(); $up = $true } catch { Start-Sleep -Seconds 1 }
-            }
-            if (-not $up) { throw 'the panel service did not answer' }
-          } finally {
-            Get-Content "$env:ProgramData\Exosphere\panel.log" -ErrorAction SilentlyContinue
-            ./target/debug/exosphere-agent.exe uninstall
-          }
-      - name: Panel runs as a service under its own account
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          cargo build -p exosphere-agent -p exosphere-web
-          $agent = (Resolve-Path ./target/debug/exosphere-agent.exe).Path
-          $panel = (Resolve-Path ./target/debug/exosphere-panel.exe).Path
-          $state = "$env:RUNNER_TEMP\panelstate"
-          try {
-            & $agent install-panel --data-root "$env:RUNNER_TEMP\psrv" --grant "$env:RUNNER_TEMP\pbak" --state-dir $state --panel-exe $panel -- --db "$state\panel.db" --data-dir "$env:RUNNER_TEMP\psrv" --backups-dir "$env:RUNNER_TEMP\pbak" --memory-mib 2048 --reserved-mib 512 --cpu-cores 2 --disk-gib 10 --admin 127.0.0.1:18745 --public 127.0.0.1:18080 --agent-service
-            $up = $false
-            for ($i = 0; $i -lt 40 -and -not $up; $i++) {
-              try { $c = [Net.Sockets.TcpClient]::new('127.0.0.1', 18745); $c.Close(); $up = $true } catch { Start-Sleep -Seconds 1 }
-            }
-            if (-not $up) { throw 'the panel service did not answer' }
-            $p = Get-CimInstance Win32_Process -Filter "Name='exosphere-panel.exe'"
-            $owner = (Invoke-CimMethod -InputObject $p -MethodName GetOwner).User
-            if ($owner -ne 'exo-panel') { throw "the panel runs as '$owner'" }
-          } finally {
-            Get-Content "$env:ProgramData\Exosphere\panel.log" -ErrorAction SilentlyContinue
-            & $agent uninstall
-          }
-      - name: Panel opens its port in the firewall and serves HTTPS
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          cargo build -p exosphere-agent -p exosphere-web
-          $agent = (Resolve-Path ./target/debug/exosphere-agent.exe).Path
-          $panel = (Resolve-Path ./target/debug/exosphere-panel.exe).Path
-          $state = "$env:RUNNER_TEMP\httpsstate"
-          # A throwaway certificate and key, as PEM files.
-          $rsa = [Security.Cryptography.RSA]::Create(2048)
-          $req = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=localhost', $rsa, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
-          $cert = $req.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(1))
-          $certFile = "$env:RUNNER_TEMP\throwaway-cert.pem"
-          $keyFile = "$env:RUNNER_TEMP\throwaway-key.pem"
-          [IO.File]::WriteAllText($certFile, $cert.ExportCertificatePem())
-          [IO.File]::WriteAllText($keyFile, $rsa.ExportPkcs8PrivateKeyPem())
-          try {
-            & $agent install-panel --data-root "$env:RUNNER_TEMP\hsrv" --grant "$env:RUNNER_TEMP\hbak" --state-dir $state --panel-exe $panel --open-port 18443 --tls-cert $certFile --tls-key $keyFile -- --db "$state\panel.db" --data-dir "$env:RUNNER_TEMP\hsrv" --backups-dir "$env:RUNNER_TEMP\hbak" --memory-mib 2048 --reserved-mib 512 --cpu-cores 2 --disk-gib 10 --admin 127.0.0.1:18746 --public 127.0.0.1:18443 --agent-service
-            $up = $false
-            for ($i = 0; $i -lt 40 -and -not $up; $i++) {
-              try { $c = [Net.Sockets.TcpClient]::new('127.0.0.1', 18746); $c.Close(); $up = $true } catch { Start-Sleep -Seconds 1 }
-            }
-            if (-not $up) { throw 'the panel service did not answer' }
-            # The files are in the panel's own folder.
-            foreach ($f in 'fullchain.pem', 'privkey.pem') {
-              if (-not (Test-Path "$state\$f")) { throw "$f was not copied into the panel's folder" }
-            }
-            # The public door speaks HTTPS and says so.
-            $handler = [Net.Http.HttpClientHandler]::new()
-            $handler.ServerCertificateCustomValidationCallback = [Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
-            $client = [Net.Http.HttpClient]::new($handler)
-            $reply = $client.GetAsync('https://127.0.0.1:18443/').GetAwaiter().GetResult()
-            if (-not $reply.Headers.Contains('Strict-Transport-Security')) { throw 'the panel answered without Strict-Transport-Security' }
-            # The firewall rule is there, for that port, on private and domain networks only.
-            $rule = Get-NetFirewallRule -DisplayName 'Exosphere-panel'
-            $profiles = "$($rule.Profile)"
-            if ($profiles -notmatch 'Private' -or $profiles -notmatch 'Domain' -or $profiles -match 'Public' -or $profiles -match 'Any') { throw "the firewall rule is for: $profiles" }
-            $port = ($rule | Get-NetFirewallPortFilter).LocalPort
-            if ("$port" -ne '18443') { throw "the firewall rule is for port $port" }
-          } finally {
-            Get-Content "$env:ProgramData\Exosphere\panel.log" -ErrorAction SilentlyContinue
-            & $agent uninstall
-          }
-          if (Get-NetFirewallRule -DisplayName 'Exosphere-panel' -ErrorAction SilentlyContinue) { throw 'uninstall left the firewall rule behind' }
-          # Stopping the service asked the panel to stop; it was not just ended.
-          $log = Get-Content "$env:ProgramData\Exosphere\panel.log" -Raw
-          Write-Host $log
-          if ($log -notmatch 'the panel stopped by itself') { throw 'the panel did not stop by itself when the service was stopped' }
-      - name: A server account cannot read another server's files
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $log = "$env:RUNNER_TEMP\selftest.log"
-          $exe = (Resolve-Path target/debug/exosphere-agent.exe).Path
-          $action = New-ScheduledTaskAction -Execute $exe -Argument "selftest `"$log`""
-          Register-ScheduledTask -TaskName exo-selftest -Action $action -User SYSTEM | Out-Null
-          Start-ScheduledTask -TaskName exo-selftest
-          for ($i = 0; $i -lt 90 -and -not (Test-Path $log); $i++) { Start-Sleep -Seconds 2 }
-          Unregister-ScheduledTask -TaskName exo-selftest -Confirm:$false
-          Start-Sleep -Seconds 2
-          Get-Content $log
-          if (-not (Select-String -Path $log -Pattern '^PASS' -Quiet)) { throw 'isolation selftest failed' }
+# A newer push replaces the run still going for the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
+jobs:
+  lint:
+    uses: ./.github/workflows/lint.yml
+  test:
+    uses: ./.github/workflows/test.yml
+  windows:
+    uses: ./.github/workflows/windows.yml
   ui:
+    uses: ./.github/workflows/ui.yml
+  security:
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+      security-events: write
+  # The one check to require on the main branch.
+  ci-ok:
+    if: always()
+    needs: [lint, test, windows, ui, security]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci && npm run build
-        working-directory: crates/exosphere-web/ui
-      - run: git diff --exit-code -- crates/exosphere-web/ui
+      - run: exit 1
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')

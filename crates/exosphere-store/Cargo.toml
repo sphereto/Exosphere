@@ -10,10 +10,10 @@ rust-version.workspace = true
 exosphere-auth = { path = "../exosphere-auth" }
 exosphere-core = { path = "../exosphere-core" }
 exosphere-schedules = { path = "../exosphere-schedules" }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde_json = "1"
 thiserror = "2"
 
 [dev-dependencies]
-rusqlite = "0.40.2"
+rusqlite = "0.43.0"
 tempfile = "3.27.0"
