@@ -235,3 +235,96 @@ async function eulaCard(s) {
     }
     wrap.firstElementChild.after(card);
 }
+/** The administrator's way in from a Java server's console. */
+function installLink(s) {
+    if (!me.is_admin || s.kind !== 'java' || location.hash !== '#' + s.id)
+        return;
+    const b = ds.button('Server software', 'secondary', true);
+    b.onclick = () => location.hash = s.id + '/install';
+    $('.wrap').firstElementChild.after(b);
+}
+async function installPage(s) {
+    frame(s, 'console', 'activity');
+    const wrap = $('.wrap');
+    while (wrap.children.length > 1)
+        wrap.lastElementChild.remove();
+    const software = el('select'), version = el('select'), agree = el('input');
+    const status = el('p', 'muted'), install = ds.button('Install', 'primary');
+    status.setAttribute('role', 'status');
+    install.disabled = true;
+    const card = statCard('Server software', ds.field('Software', software), ds.field('Version', version));
+    wrap.append(card);
+    const body = card.firstElementChild;
+    const say = (e) => status.textContent = e.message;
+    body.append(status);
+    let eula;
+    try {
+        const [list, state] = await Promise.all([api('/api/admin/software'), api(`/api/servers/${s.id}/eula`)]);
+        eula = state;
+        for (const item of list.software) {
+            const option = new Option(item.available ? item.name : item.name + ' (needs a contact address)', item.id);
+            option.disabled = !item.available;
+            software.add(option);
+        }
+    }
+    catch (e) {
+        say(e);
+        // The admin routes exist only on the admin door.
+        if (e.message === 'not found')
+            status.textContent = 'Software is installed from the admin door: open the panel on its own PC.';
+        return;
+    }
+    const link = el('a', '', 'Read the Minecraft EULA');
+    link.href = eula.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    body.insertBefore(link, status);
+    if (eula.can_accept) {
+        agree.type = 'checkbox';
+        const label = el('label', 'line');
+        label.append(el('span', '', 'I accept the Minecraft EULA'), agree);
+        body.insertBefore(label, status);
+    }
+    else {
+        body.insertBefore(el('p', 'muted', 'The server’s owner accepts the EULA on its console page.'), status);
+    }
+    body.insertBefore(install, status);
+    const ready = () => install.disabled = !version.value || (eula.can_accept && !agree.checked);
+    agree.onchange = ready;
+    let asked = 0; // only the answer for the latest choice is shown
+    software.onchange = async () => {
+        const mine = ++asked;
+        version.replaceChildren();
+        ready();
+        status.textContent = 'Getting versions…';
+        try {
+            const d = await api(`/api/admin/software/${software.value}/versions`);
+            if (mine !== asked)
+                return;
+            for (const v of d.versions)
+                version.add(new Option(v.id, v.id));
+            status.textContent = d.versions.length ? '' : 'No versions are offered.';
+        }
+        catch (e) {
+            if (mine === asked)
+                say(e);
+        }
+        ready();
+    };
+    install.onclick = async () => {
+        if (!await ds.confirm(`Install ${software.value} ${version.value}? It replaces the current server jar.`, 'Install'))
+            return;
+        install.disabled = software.disabled = version.disabled = true;
+        status.textContent = 'Downloading. This can take a few minutes.';
+        try {
+            await api(`/api/admin/servers/${s.id}/software`, { software: software.value, version: version.value, accept_eula: agree.checked });
+            status.textContent = `Installed ${version.value}.`;
+        }
+        catch (e) {
+            say(e);
+        }
+        software.disabled = version.disabled = false;
+        ready();
+    };
+    await software.onchange(new Event('change'));
+}

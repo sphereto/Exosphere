@@ -67,6 +67,21 @@ try {
     ['files', '#survival/files', 'notes.txt'],
   ]) await open(name, hash, ready);
 
+  // Installing software, with stand-in replies so no download is needed.
+  const reply = body => route => route.fulfill({ json: body });
+  await page.route('**/api/admin/software', reply({ software: [{ id: 'vanilla', name: 'Vanilla', available: true }], eula: '' }));
+  await page.route('**/api/admin/software/*/versions', reply({ versions: [{ id: '1.21.4', kind: 'release' }] }));
+  await page.route('**/api/admin/servers/*/software', reply({ status: 'ok' }));
+  await open('install', '#survival/install', 'I accept the Minecraft EULA');
+  const install = page.getByRole('button', { name: 'Install', exact: true });
+  if (await install.isEnabled()) problems.push('install: enabled before the EULA is accepted');
+  await page.getByRole('checkbox').check();
+  await install.click();
+  await page.locator('dialog').getByRole('button', { name: 'Install' }).click();
+  await page.getByText('Installed 1.21.4.').waitFor();
+  await page.goto(`${admin}/#survival/files`);
+  await page.getByText('notes.txt').waitFor();
+
   // A destructive action asks first, and Escape means no.
   await page.getByRole('button', { name: /delete/i }).first().click();
   await page.locator('dialog[open]').waitFor();

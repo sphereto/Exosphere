@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- A **Server software** page for the administrator: pick Vanilla or Paper and a version, and install it from the web UI.
+
 ### Security
 - The content security policy no longer allows inline styles.
 
