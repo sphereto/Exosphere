@@ -1,5 +1,5 @@
 {
   "private": true,
   "type": "module",
-  "devDependencies": { "playwright-core": "1.56.1" }
+  "devDependencies": { "playwright-core": "1.66.1" }
 }
