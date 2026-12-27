@@ -33,7 +33,10 @@ try {
 } catch (e) {
   console.log(e.message);
   await page?.screenshot({ path: 'screenshots/real-server-failed.png', fullPage: true }).catch(() => {});
-  console.log((await page?.locator('.log').textContent().catch(() => ''))?.slice(-4000));
+  const text = await page?.locator('body').innerText().catch(() => '');
+  // An annotation, so the reason shows in the run summary and not only mid-log.
+  console.log('::error::' + `${e.message}\n--- the page showed ---\n${(text || '').slice(-3000)}`
+    .replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'));
   throw e;
 } finally {
   await browser.close();
