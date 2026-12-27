@@ -85,6 +85,19 @@ try {
   if (!last || last.y > 800) problems.push('email: cannot be scrolled to');
   await page.screenshot({ path: 'screenshots/email-card.png' });
 
+  // Disable and enable another account, against the real panel.
+  await post('/api/admin/users', { username: 'alex', password: 'another long passphrase 7' }, csrf);
+  await open('accounts', '#!admin/accounts', 'alex');
+  await page.getByRole('button', { name: 'Disable: alex' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Disable' }).click();
+  await page.getByText('alex is disabled.').waitFor();
+  await page.getByRole('button', { name: 'Enable: alex' }).click();
+  await page.getByText('alex can sign in again.').waitFor();
+  await page.getByRole('button', { name: 'Set password: alex' }).click();
+  await page.locator('dialog input').fill('a brand new passphrase 8');
+  await page.keyboard.press('Enter');
+  await page.getByText('Password set.').waitFor();
+
   // Installing software, with stand-in replies so no download is needed.
   const reply = body => route => route.fulfill({ json: body });
   await page.route('**/api/admin/software', reply({ software: [{ id: 'vanilla', name: 'Vanilla', available: true }], eula: '' }));

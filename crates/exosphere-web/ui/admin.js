@@ -43,6 +43,9 @@ async function newServerPage() {
     const host = ds.button('Host resources', 'secondary', true);
     host.onclick = () => location.hash = '!admin/host';
     $('.wrap > :first-child').append(host);
+    const accounts = ds.button('Accounts', 'secondary', true);
+    accounts.onclick = () => location.hash = '!admin/accounts';
+    $('.wrap > :first-child').append(accounts);
     const radios = $$('input[type=radio]'), owner = $('#no'), types = ['java', 'bedrock', 'custom', 'custom'];
     owner.replaceChildren(...users.filter((u) => !u.is_admin && !u.disabled).map((u) => new Option(u.username, u.username)));
     for (const [id, start, text] of [['#rm', 4, (v) => v + ' GiB'], ['#rc', 2, (v) => v + (v > 1 ? ' cores' : ' core')], ['#rd', 20, (v) => v + ' GiB']]) {
@@ -185,4 +188,77 @@ async function emailCard() {
     head.append(el('span', 'muted', 'Used for invitations and password resets.'), state);
     actions.append(save, test, off);
     return statCard('Email', head, ds.field('Address people use to reach the panel', url), ds.field('Mail server', host), ds.field('Port', port), ds.field('Security', security), ds.field('Username', user), ds.field('Password', password), ds.field('From address', from), ds.field('From name', fromName), actions, status);
+}
+/** Everyone who can sign in, and what the administrator can do about it. */
+async function accountsPage() {
+    show('account');
+    globalTabs('Admin');
+    account();
+    const wrap = $('.wrap');
+    while (wrap.children.length > 1)
+        wrap.lastElementChild.remove();
+    const table = el('table', 'tbl'), scroll = el('div', 'scroll-x'), status = el('p', 'muted');
+    status.setAttribute('role', 'status');
+    scroll.append(table);
+    const back = ds.button('New server', 'secondary', true);
+    back.onclick = () => location.hash = '!admin';
+    wrap.append(back, statCard('Accounts', scroll, status));
+    const draw = async () => {
+        const d = await api('/api/admin/users');
+        const head = el('tr');
+        head.append(...['Name', 'Email', 'Status', 'Two-factor', 'Actions'].map(t => el('th', '', t)));
+        table.replaceChildren(head, ...d.users.map(row));
+    };
+    const change = async (path, body, done) => {
+        status.textContent = '';
+        try {
+            await api('/api/admin/users/' + path, body);
+            await draw();
+            status.textContent = done;
+        }
+        catch (e) {
+            status.textContent = e.message;
+        }
+    };
+    const row = (u) => {
+        const tr = el('tr'), acts = el('div', 'acts');
+        const cell = (child) => { const td = el('td'); td.append(child); tr.append(td); };
+        const action = (label, run, danger = false) => {
+            const b = ds.button(label, danger ? 'danger' : 'secondary', true);
+            b.setAttribute('aria-label', `${label}: ${u.username}`);
+            b.onclick = run;
+            acts.append(b);
+        };
+        cell(u.username + (u.is_admin ? ' (administrator)' : ''));
+        cell(u.email || 'None');
+        cell(u.disabled ? ds.pill('Disabled', 'bad') : ds.pill('Active', 'ok'));
+        cell(u.totp_enabled ? 'On' : 'Off');
+        // Nobody can lock themselves out here; own password and 2FA are under Account.
+        if (u.username !== me.username) {
+            if (u.disabled)
+                action('Enable', () => change(`${u.id}/enable`, {}, `${u.username} can sign in again.`));
+            else
+                action('Disable', async () => {
+                    if (await ds.confirm(`Stop ${u.username} from signing in?`, 'Disable'))
+                        await change(`${u.id}/disable`, {}, `${u.username} is disabled.`);
+                }, true);
+            action('Set password', async () => {
+                const input = el('input');
+                input.type = 'password';
+                input.autocomplete = 'new-password';
+                const password = await ds.dialog(`New password for ${u.username}`, 'Set password', false, input);
+                if (password)
+                    await change(`${u.id}/reset-password`, { password }, `Password set. ${u.username} is signed out.`);
+            });
+            if (u.totp_enabled)
+                action('Reset two-factor', async () => {
+                    if (await ds.confirm(`Remove two-factor sign-in for ${u.username}? Do this only if you are sure it is really them asking.`, 'Reset'))
+                        await change(`${u.id}/reset-2fa`, {}, `${u.username} can set two-factor up again.`);
+                }, true);
+        }
+        tr.append(el('td'));
+        tr.lastElementChild.append(acts);
+        return tr;
+    };
+    await draw();
 }

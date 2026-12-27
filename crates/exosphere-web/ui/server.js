@@ -157,7 +157,7 @@ async function route() {
     document.title = me.network_name || 'Exosphere';
     if (location.hash.startsWith('#!')) {
         const page = location.hash.slice(2);
-        return page === 'account' ? accountPage() : page === 'admin/host' && me.is_admin ? hostPage() : page === 'admin/settings' && me.is_admin ? panelSettingsPage() : page.startsWith('admin') && me.is_admin ? newServerPage() : servers();
+        return page === 'account' ? accountPage() : page === 'admin/accounts' && me.is_admin ? accountsPage() : page === 'admin/host' && me.is_admin ? hostPage() : page === 'admin/settings' && me.is_admin ? panelSettingsPage() : page.startsWith('admin') && me.is_admin ? newServerPage() : servers();
     }
     const [id, page, dir = ''] = location.hash.slice(1).split('/');
     if (!id)
