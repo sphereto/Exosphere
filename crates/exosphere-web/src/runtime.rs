@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use std::time::Instant;
 
 use crate::remote::AgentServer;
 use exosphere_agent::AgentLink;
@@ -222,11 +223,35 @@ pub(crate) struct Registry {
 struct Inner {
     map: HashMap<String, Arc<ManagedProcess>>,
     jobs: HashMap<String, Job>,
+    /// When each process in `map` was started by this panel.
+    since: HashMap<String, Instant>,
+    /// The last measure of each server folder: when, and bytes.
+    disk: HashMap<String, (Instant, u64)>,
 }
 
 impl Registry {
     pub fn get(&self, server: &str) -> Option<Arc<ManagedProcess>> {
         self.lock().map.get(server).cloned()
+    }
+
+    /// How long the server has been running, as far as this panel knows.
+    pub fn uptime(&self, server: &str) -> Option<u64> {
+        let inner = self.lock();
+        inner.map.get(server).filter(|p| p.is_running())?;
+        Some(inner.since.get(server)?.elapsed().as_secs())
+    }
+
+    /// Bytes under `folder`, measured at most once a minute per server.
+    pub fn disk_used(&self, server: &str, folder: &std::path::Path) -> u64 {
+        if let Some((at, bytes)) = self.lock().disk.get(server) {
+            if at.elapsed() < Duration::from_secs(60) {
+                return *bytes;
+            }
+        }
+        let bytes = folder_bytes(folder);
+        let measured = (Instant::now(), bytes);
+        self.lock().disk.insert(server.to_string(), measured);
+        bytes
     }
 
     /// Every running server with its process id.
@@ -288,6 +313,7 @@ impl Registry {
         };
         let p = Arc::new(p);
         inner.map.insert(s.id.clone(), p.clone());
+        inner.since.insert(s.id.clone(), Instant::now());
         Ok(p)
     }
 
@@ -310,6 +336,26 @@ impl Registry {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// Adds up file sizes. Links are not followed, since a server can make them,
+/// and the walk stops after enough entries to bound the work.
+fn folder_bytes(folder: &std::path::Path) -> u64 {
+    let (mut total, mut left, mut queue) = (0u64, 200_000u32, vec![folder.to_path_buf()]);
+    while let Some(dir) = queue.pop() {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            left = match left.checked_sub(1) {
+                Some(left) => left,
+                None => return total,
+            };
+            match entry.metadata() {
+                Ok(m) if m.is_dir() => queue.push(entry.path()),
+                Ok(m) if m.is_file() => total = total.saturating_add(m.len()),
+                _ => {}
+            }
+        }
+    }
+    total
 }
 
 pub(crate) fn state_json(p: Option<&ManagedProcess>) -> Value {

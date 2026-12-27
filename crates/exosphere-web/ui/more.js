@@ -241,7 +241,7 @@ function installLink(s) {
         return;
     const b = ds.button('Server software', 'secondary', true);
     b.onclick = () => location.hash = s.id + '/install';
-    $('.wrap').firstElementChild.after(b);
+    $('.hero .btn').parentElement.append(b);
 }
 async function installPage(s) {
     frame(s, 'console', 'activity');
@@ -431,7 +431,7 @@ function limitsLink(s) {
         return;
     const b = ds.button('Limits and owner', 'secondary', true);
     b.onclick = () => location.hash = s.id + '/limits';
-    $('.wrap').firstElementChild.after(b);
+    $('.hero .btn').parentElement.append(b);
 }
 /** What the server may use, and whose it is. Administrator only. */
 async function limitsPage(s) {
@@ -490,4 +490,50 @@ async function limitsPage(s) {
         await run(give, 'owner', { username: owner.value }, `${owner.value} now owns this server.`);
         give.disabled = true;
     };
+}
+/** Uptime, resources and address beside the console. Returns its refresh. */
+function serverInfo(s, console) {
+    const can = (p) => s.permissions.includes(p);
+    const grid = el('div', 'grid console-row'), side = el('div', 'stack');
+    console.replaceWith(grid);
+    grid.append(console, side);
+    const value = (card, label) => {
+        const row = el('div', 'line'), v = el('span', 'mono', '—');
+        row.append(el('span', 'muted', label), v);
+        card.firstElementChild.append(row);
+        return v;
+    };
+    const up = statCard('Uptime'), use = statCard('Resources'), net = statCard('Network');
+    const uptime = value(up, 'Running for');
+    const cpu = can('metrics.read') ? value(use, 'CPU') : null;
+    const memory = can('metrics.read') ? value(use, 'Memory') : null;
+    const storage = value(use, 'Storage');
+    const address = value(net, 'Port');
+    side.append(up, use, net);
+    const duration = (t) => {
+        const d = Math.floor(t / 86400), h = Math.floor(t / 3600) % 24, m = Math.floor(t / 60) % 60;
+        return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${m}m` : `${m}m ${t % 60}s`;
+    };
+    const whole = (mib) => (mib / 1024).toFixed(1) + ' GiB';
+    const limits = s;
+    api(`/api/servers/${s.id}/allocations`).then(d => {
+        const main = d.allocations.find((a) => a.primary) || d.allocations[0];
+        address.textContent = main ? `${main.alias || main.port} (${main.proto})` : 'None';
+    }).catch(() => { });
+    const refresh = async () => {
+        // A missing figure stays a dash; the console must not fail over it.
+        const u = await api(`/api/servers/${s.id}/usage`).catch(() => null);
+        if (u) {
+            uptime.textContent = u.uptime_seconds == null ? '—' : duration(u.uptime_seconds);
+            storage.textContent = u.disk_bytes == null ? '—' : `${sizeText(u.disk_bytes)} / ${limits.disk_gib} GiB`;
+        }
+        if (!cpu)
+            return;
+        const m = await api(`/api/servers/${s.id}/metrics`).catch(() => null);
+        const now = m?.current ? m.samples[m.samples.length - 1] : null;
+        cpu.textContent = now ? (now.cpu / (m.limits.cpu_cores || 1)).toFixed(0) + '%' : '—';
+        memory.textContent = `${now ? gib(now.memory) : '—'} / ${whole(limits.memory_mib)}`;
+    };
+    refresh();
+    return refresh;
 }

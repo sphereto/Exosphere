@@ -20,12 +20,35 @@ function consolePage(s: Server) {
   frame(s, 'console');
   const can = (p: any) => s.permissions.includes(p), log = $('.log'), box = log.parentElement, cmd = $('#cmd'), pill = ds.pill('Connecting');
   $('h1').textContent = s.name; $('.hero .mono').textContent = kinds[s.kind] || s.kind;
+  let resetStop = () => {};
   $$('.hero .btn').forEach((b: any) => {
     const action = b.textContent.trim().toLowerCase();
+    if (action === 'kill') { b.remove(); return; }
+    const send = (act: string) => { $('#err')?.remove(); return api(`/api/servers/${s.id}/power`, { action: act }); };
     b.hidden = !can('power.' + action);
-    b.onclick = () => { $('#err')?.remove(); api(`/api/servers/${s.id}/power`, { action }).catch(fail); };
+    b.onclick = () => send(action).catch(fail);
+    if (action !== 'stop') return;
+    let kill = !can('power.stop');
+    resetStop = () => {
+      kill = !can('power.stop');
+      b.textContent = kill ? 'Kill' : 'Stop';
+      b.classList.toggle('danger', kill);
+    };
+    b.hidden = !can('power.stop') && !can('power.kill');
+    resetStop();
+    b.onclick = async () => {
+      if (kill) {
+        if (await ds.confirm(`Kill ${s.name}? Anything not yet saved is lost.`, 'Kill')) send('kill').catch(fail);
+        return;
+      }
+      try {
+        await send('stop');
+        if (can('power.kill')) { kill = true; b.textContent = 'Kill'; b.classList.add('danger'); }
+      } catch (e) { fail(e); }
+    };
   });
   $('.row > span:last-child', log.closest('section')).replaceChildren(pill);
+  const refresh = serverInfo(s, log.closest('section'));
   if (!can('console.view')) { log.closest('section').hidden = true; return; }
   box.classList.add('console');
   cmd.parentElement.hidden = !can('console.send');
@@ -41,7 +64,7 @@ function consolePage(s: Server) {
     socket.onmessage = (e: any) => {
       const m = JSON.parse(e.data);
       if (m.type === 'line') add(m.text);
-      else if (m.type === 'state') { pill.textContent = m.running ? 'Running' : 'Offline'; pill.classList.toggle('ok', m.running); }
+      else if (m.type === 'state') { pill.textContent = m.running ? 'Running' : 'Offline'; pill.classList.toggle('ok', m.running); if (!m.running) resetStop(); refresh(); }
       else if (m.message) add(m.message);
     };
   };
@@ -52,7 +75,12 @@ function consolePage(s: Server) {
   cmd.nextElementSibling.onclick = send; cmd.onkeydown = (e: any) => e.key === 'Enter' && send();
   connect();
   // An open console counts as use, so it closes when nobody is there.
-  timer = setInterval(() => { if (away()) socket.close(); else if (socket.readyState === 3) connect(); }, 3000);
+  let ticks = 0;
+  timer = setInterval(() => {
+    if (away()) { socket.close(); return; }
+    if (socket.readyState === 3) connect();
+    if (++ticks % 3 === 0) refresh();
+  }, 3000);
 }
 const fileApi = (s: Server, path: string, kind = '') => `/api/servers/${s.id}/files${kind}?path=${encodeURIComponent(path)}`;
 async function filesPage(s: Server, dir: string) {

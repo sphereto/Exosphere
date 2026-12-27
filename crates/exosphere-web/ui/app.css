@@ -226,3 +226,6 @@ td .btn{margin-left:var(--space-3)}
 .wrap>.btn{align-self:flex-start}
 /* Pages taller than the window scroll; full-height panels still scroll inside. */
 .wrap{overflow-y:auto}
+/* The console and its side cards keep their height; the page scrolls instead. */
+.grid.console-row{flex:1 0 auto;min-height:460px;align-items:stretch}
+.console-row .console{min-height:240px}

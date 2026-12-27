@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- The console page shows uptime, CPU, memory, storage and port beside the console.
 - The administrator can change a server’s limits and owner from the web UI.
 - A **Databases** tab for SQLite: find, create, download and delete database files. The panel does not open them.
 - Zip files can be unzipped from the files page. Existing files are never overwritten.
@@ -17,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The content security policy no longer allows inline styles.
 
 ### Changed
+- Stop and Kill are one button: it becomes Kill after a stop is asked for, and Kill asks first.
 - Only a server's owner can accept the Minecraft EULA (the administrator when it has none). An administrator installing software for someone else leaves `eula.txt` alone, and the owner accepts on the console page.
 
 ### Fixed

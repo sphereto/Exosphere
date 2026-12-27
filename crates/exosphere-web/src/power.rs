@@ -171,3 +171,28 @@ pub(crate) async fn status(
     let p = st.shared.registry.get(&id);
     Ok(ok(StatusCode::OK, state_json(p.as_deref())))
 }
+
+/// Uptime and the size of the server's folder, for the console page.
+pub(crate) async fn usage(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let (_, info) = require_session(&st, &headers, false).await?;
+    let (me, sid) = (info.user.id, id.clone());
+    with_auth(&st, move |a, _| a.store().access(me, &sid))
+        .await?
+        .map_err(server_err)?;
+    let shared = st.shared.clone();
+    let (uptime, disk) = tokio::task::spawn_blocking(move || {
+        let folder = shared.cfg.runtime.as_ref().map(|r| r.data_root.join(&id));
+        let disk = folder.map(|f| shared.registry.disk_used(&id, &f));
+        (shared.registry.uptime(&id), disk)
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
+    Ok(ok(
+        StatusCode::OK,
+        json!({ "uptime_seconds": uptime, "disk_bytes": disk }),
+    ))
+}

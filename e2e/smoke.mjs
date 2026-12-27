@@ -68,7 +68,7 @@ try {
     ['host', '#!admin/host', 'Servers on this PC'],
     ['panel-settings', '#!admin/settings', 'Network and domain'],
     ['account', '#!account', /current password/i],
-    ['console', '#survival', 'Kill'],
+    ['console', '#survival', 'Running for'],
     ['backups', '#survival/backups', `${body}text=/backup/i`],
     ['network', '#survival/network', 'Allocations'],
     ['schedules', '#survival/schedules', 'New schedule'],
@@ -169,7 +169,7 @@ try {
 
   // Nothing may be wider than a phone screen.
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const [name, hash, ready] of [['servers', '', 'Survival'], ['console', '#survival', 'Kill'], ['files', '#survival/files', 'notes.txt']]) {
+  for (const [name, hash, ready] of [['servers', '', 'Survival'], ['console', '#survival', 'Running for'], ['files', '#survival/files', 'notes.txt']]) {
     await page.goto('about:blank');
     await page.goto(`${admin}/${hash}`, { waitUntil: 'networkidle' });
     await page.getByText(ready).filter({ visible: true }).first().waitFor();
