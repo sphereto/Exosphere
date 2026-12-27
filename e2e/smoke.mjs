@@ -67,6 +67,24 @@ try {
     ['files', '#survival/files', 'notes.txt'],
   ]) await open(name, hash, ready);
 
+  // Email settings are saved by the real panel and come back after a reload.
+  await open('email', '#!admin/settings', 'Send a test');
+  await page.getByLabel('Address people use to reach the panel').fill('https://panel.example.com');
+  await page.getByLabel('Mail server').fill('localhost');
+  await page.getByLabel('Security').selectOption('none');
+  await page.getByLabel('From address').fill('panel@example.com');
+  await page.getByRole('button', { name: 'Save email settings' }).click();
+  await page.getByText('Saved. Send a test').waitFor();
+  await open('email-saved', '#!admin/settings', 'Send a test');
+  if (await page.getByLabel('Mail server').inputValue() !== 'localhost') problems.push('email: not kept');
+  // Scroll to the bottom as a person would, with the wheel.
+  await page.mouse.move(640, 600);
+  await page.mouse.wheel(0, 4000);
+  await page.waitForTimeout(500);
+  const last = await page.getByRole('button', { name: 'Turn email off' }).boundingBox();
+  if (!last || last.y > 800) problems.push('email: cannot be scrolled to');
+  await page.screenshot({ path: 'screenshots/email-card.png' });
+
   // Installing software, with stand-in replies so no download is needed.
   const reply = body => route => route.fulfill({ json: body });
   await page.route('**/api/admin/software', reply({ software: [{ id: 'vanilla', name: 'Vanilla', available: true }], eula: '' }));

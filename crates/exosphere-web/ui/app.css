@@ -224,3 +224,5 @@ td .btn{margin-left:var(--space-3)}
 /* A long page scrolls; it does not squash the cards above. */
 .wrap>*{flex-shrink:0}
 .wrap>.btn{align-self:flex-start}
+/* Pages taller than the window scroll; full-height panels still scroll inside. */
+.wrap{overflow-y:auto}

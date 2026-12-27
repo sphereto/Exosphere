@@ -250,7 +250,7 @@ async fn run() -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .is_none()
     {
-        eprintln!("note: email is not set up, so invitations and password reset by email are off. Set it on the admin door: POST /api/admin/settings/mail");
+        eprintln!("note: email is not set up, so invitations and password reset by email are off. Set it on the admin door, under Admin, Panel settings.");
     }
     let auth = Auth::new(store, AuthConfig::default());
     let shared = if args.agent_service {

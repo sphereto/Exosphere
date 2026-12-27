@@ -99,5 +99,84 @@ async function panelSettingsPage() {
       el('p', 'muted', 'The domain and certificate are chosen when the panel is installed.')),
     card('Admin access', el('p', 'muted', 'Admin pages answer on this PC only. People on the internet never see them.')),
     card('Security', needLabel, el('p', 'muted', 'Users without it set up are asked at their next sign-in.')),
-    save, status);
+    save, status, await emailCard());
+}
+
+/** The mail server used for invitations and password resets. */
+async function emailCard() {
+  const d = await api('/api/admin/settings/mail');
+  const smtp = d.smtp || {};
+  const input = (value: unknown, type = 'text') => {
+    const i = el('input');
+    i.type = type;
+    i.value = String(value ?? '');
+    return i;
+  };
+  const url = input(d.public_url, 'url'), host = input(smtp.host), port = input(smtp.port ?? 587, 'number');
+  const security = el('select');
+  security.add(new Option('STARTTLS (usually port 587)', 'starttls'));
+  security.add(new Option('TLS (usually port 465)', 'tls'));
+  security.add(new Option('None (a mail server on this PC only)', 'none'));
+  security.value = smtp.security || 'starttls';
+  const user = input(smtp.username), password = input('', 'password');
+  const from = input(smtp.from_address, 'email'), fromName = input(smtp.from_name);
+  password.autocomplete = 'new-password';
+  password.placeholder = smtp.password_set ? 'Saved. Leave empty to keep it.' : '';
+
+  const state = ds.pill('', 'neutral'), status = el('p', 'muted');
+  status.setAttribute('role', 'status');
+  const show = (ready: boolean) => {
+    state.textContent = ready ? 'On' : 'Off';
+    state.classList.toggle('ok', ready);
+  };
+  show(d.ready);
+
+  const save = ds.button('Save email settings', 'primary', true);
+  const test = ds.button('Send a test', 'secondary', true);
+  const off = ds.button('Turn email off', 'danger', true);
+  const run = async (button: HTMLButtonElement, work: () => Promise<string>) => {
+    button.disabled = true;
+    status.textContent = '';
+    try { status.textContent = await work(); } catch (e) { status.textContent = (e as Error).message; }
+    button.disabled = false;
+  };
+  const reload = async () => show((await api('/api/admin/settings/mail')).ready);
+  save.onclick = () => run(save, async () => {
+    await api('/api/admin/settings/mail', {
+      public_url: url.value,
+      smtp: { host: host.value, port: Number(port.value), security: security.value,
+        username: user.value || null, password: password.value || undefined,
+        from_address: from.value, from_name: fromName.value },
+    });
+    password.value = '';
+    await reload();
+    return 'Saved. Send a test to check that mail arrives.';
+  });
+  test.onclick = async () => {
+    const to = await ds.ask('Send a test email to');
+    if (to) await run(test, async () => {
+      await api('/api/admin/settings/mail/test', { to });
+      return 'Sent to ' + to + '.';
+    });
+  };
+  off.onclick = async () => {
+    if (!await ds.confirm('Turn email off and forget the mail server?', 'Turn off')) return;
+    await run(off, async () => {
+      await api('/api/admin/settings/mail', { smtp: null, public_url: url.value });
+      for (const i of [host, user, password, from, fromName]) i.value = '';
+      password.placeholder = '';
+      await reload();
+      return 'Email is off.';
+    });
+  };
+
+  const head = el('div', 'line'), actions = el('div', 'acts');
+  head.append(el('span', 'muted', 'Used for invitations and password resets.'), state);
+  actions.append(save, test, off);
+  return statCard('Email', head,
+    ds.field('Address people use to reach the panel', url),
+    ds.field('Mail server', host), ds.field('Port', port), ds.field('Security', security),
+    ds.field('Username', user), ds.field('Password', password),
+    ds.field('From address', from), ds.field('From name', fromName),
+    actions, status);
 }
