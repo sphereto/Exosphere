@@ -426,3 +426,68 @@ async function databasesPage(s) {
     };
     wrap.append(statCard('New database', ds.field('Name', name), ds.field('Folder', where), create));
 }
+function limitsLink(s) {
+    if (!me.is_admin || location.hash !== '#' + s.id)
+        return;
+    const b = ds.button('Limits and owner', 'secondary', true);
+    b.onclick = () => location.hash = s.id + '/limits';
+    $('.wrap').firstElementChild.after(b);
+}
+/** What the server may use, and whose it is. Administrator only. */
+async function limitsPage(s) {
+    frame(s, 'console', 'activity');
+    const wrap = $('.wrap');
+    while (wrap.children.length > 1)
+        wrap.lastElementChild.remove();
+    const number = (value) => {
+        const i = el('input');
+        i.type = 'number';
+        i.min = '1';
+        i.step = '1';
+        i.value = String(value);
+        return i;
+    };
+    const memory = number(s.memory_mib), cores = number(s.cpu_cores), disk = number(s.disk_gib), owner = el('select');
+    const status = el('p', 'muted'), save = ds.button('Save limits', 'primary'), give = ds.button('Change owner');
+    status.setAttribute('role', 'status');
+    give.disabled = true;
+    wrap.append(statCard('Limits', ds.field('Memory (MiB)', memory), ds.field('CPU cores', cores), ds.field('Disk (GiB)', disk), el('p', 'muted', 'New limits apply the next time the server starts.'), save), statCard('Owner', ds.field('Owner', owner), give), status);
+    const say = (e) => status.textContent = e.message;
+    const run = async (button, path, body, done) => {
+        button.disabled = true;
+        try {
+            await api(`/api/admin/servers/${s.id}/${path}`, body);
+            status.textContent = done;
+        }
+        catch (e) {
+            say(e);
+        }
+        button.disabled = false;
+    };
+    save.onclick = () => run(save, 'limits', { memory_mib: Number(memory.value), cpu_cores: Number(cores.value), disk_gib: Number(disk.value) }, 'Limits saved.');
+    try {
+        const { users } = await api('/api/admin/users');
+        const current = users.find((u) => u.id === s.owner_id);
+        if (!current)
+            owner.add(new Option('No owner', ''));
+        for (const u of users)
+            if (!u.disabled)
+                owner.add(new Option(u.username, u.username));
+        if (current)
+            owner.value = current.username;
+        owner.onchange = () => give.disabled = !owner.value || owner.value === current?.username;
+    }
+    catch (e) {
+        // The admin routes exist only on the admin door.
+        say(e);
+        if (e.message === 'not found')
+            status.textContent = 'Open the panel on its own PC to change limits and owners.';
+        return;
+    }
+    give.onclick = async () => {
+        if (!await ds.confirm(`Make ${owner.value} the owner of ${s.name}? The owner has full control of it.`, 'Change owner'))
+            return;
+        await run(give, 'owner', { username: owner.value }, `${owner.value} now owns this server.`);
+        give.disabled = true;
+    };
+}

@@ -144,6 +144,21 @@ try {
   await page.goto(`${admin}/#survival/files`);
   await page.getByText('notes.txt').waitFor();
 
+  // New limits and a new owner are kept by the real panel.
+  await open('limits', '#survival/limits', 'Save limits');
+  await page.getByLabel('Memory (MiB)').fill('1536');
+  await page.getByRole('button', { name: 'Save limits' }).click();
+  await page.getByText('Limits saved.').waitFor();
+  await page.getByLabel('Owner').selectOption('alex');
+  await page.getByRole('button', { name: 'Change owner' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Change owner' }).click();
+  await page.getByText('alex now owns this server.').waitFor();
+  await open('limits-saved', '#survival/limits', 'Save limits');
+  if (await page.getByLabel('Memory (MiB)').inputValue() !== '1536') problems.push('limits: memory not kept');
+  if (await page.getByLabel('Owner').inputValue() !== 'alex') problems.push('limits: owner not kept');
+
+  await open('files-again', '#survival/files', 'notes.txt');
+
   // A destructive action asks first, and Escape means no.
   await page.getByRole('button', { name: /delete/i }).first().click();
   await page.locator('dialog[open]').waitFor();
