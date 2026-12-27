@@ -122,6 +122,11 @@ async function filesPage(s, dir) {
             a.href = fileApi(s, path, '/download');
             acts.append(a);
         }
+        if (!e.is_dir && e.name.toLowerCase().endsWith('.zip'))
+            button('Unzip', 'files.write', async () => {
+                if (await ds.confirm(`Unzip ${e.name} into this folder? Existing files are never overwritten.`, 'Unzip'))
+                    run(api(base + '/extract', { path, dest: dir }));
+            });
         button('Rename', 'files.write', async () => { const n = await ds.ask('New name', e.name); if (n && n !== e.name)
             run(api(base + '/rename', { from: path, to: join(n) })); });
         button('Delete', 'files.delete', async () => await ds.confirm(`Delete ${e.name}${e.is_dir ? ' and everything in it' : ''}?`) && run(api(base + '/delete', { path })));

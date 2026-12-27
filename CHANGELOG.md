@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Zip files can be unzipped from the files page. Existing files are never overwritten.
 - An **Accounts** page for the administrator: disable and enable users, set a password and reset two-factor.
 - Email can be set up, tested and turned off from **Panel settings**.
 - A **Server software** page for the administrator: pick Vanilla or Paper and a version, and install it from the web UI.

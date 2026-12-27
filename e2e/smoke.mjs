@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { launch, signUp } from './panel.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'exo-e2e-'));
@@ -18,6 +19,19 @@ const panel = spawn(bin, ['--db', join(dir, 'panel.db'), '--data-dir', join(dir,
   '--memory-mib', '4096', '--reserved-mib', '512', '--cpu-cores', '2', '--disk-gib', '10'],
   { stdio: ['ignore', 'inherit', 'inherit'] });
 let browser;
+
+// The smallest zip: one file, stored without compression.
+function zipOf(name, text) {
+  const n = Buffer.from(name), d = Buffer.from(text);
+  const common = [20, 0, 0, 0, 0].map(v => { const b = Buffer.alloc(2); b.writeUInt16LE(v); return b; });
+  const u32 = v => { const b = Buffer.alloc(4); b.writeUInt32LE(v >>> 0); return b; };
+  const u16 = v => { const b = Buffer.alloc(2); b.writeUInt16LE(v); return b; };
+  const meta = Buffer.concat([...common, u32(crc32(d)), u32(d.length), u32(d.length), u16(n.length), u16(0)]);
+  const local = Buffer.concat([u32(0x04034b50), meta, n, d]);
+  const central = Buffer.concat([u32(0x02014b50), u16(20), meta, u16(0), u16(0), u16(0), u32(0), u32(0), n]);
+  const end = Buffer.concat([u32(0x06054b50), u16(0), u16(0), u16(1), u16(1), u32(central.length), u32(local.length), u16(0)]);
+  return Buffer.concat([local, central, end]);
+}
 
 try {
   browser = await launch();
@@ -97,6 +111,13 @@ try {
   await page.locator('dialog input').fill('a brand new passphrase 8');
   await page.keyboard.press('Enter');
   await page.getByText('Password set.').waitFor();
+
+  // Unzip through the real panel.
+  writeFileSync(join(dir, 'servers', 'survival', 'plugins.zip'), zipOf('from-zip.txt', 'hi'));
+  await open('files-zip', '#survival/files', 'plugins.zip');
+  await page.getByRole('button', { name: 'Unzip' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Unzip' }).click();
+  await page.getByText('from-zip.txt').waitFor();
 
   // Installing software, with stand-in replies so no download is needed.
   const reply = body => route => route.fulfill({ json: body });
