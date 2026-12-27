@@ -119,6 +119,16 @@ try {
   await page.locator('dialog').getByRole('button', { name: 'Unzip' }).click();
   await page.getByText('from-zip.txt').waitFor();
 
+  // A new SQLite database: created, listed, and not created twice.
+  await open('databases', '#survival/databases', 'No database files yet.');
+  await page.getByLabel('Name').fill('economy');
+  await page.getByRole('button', { name: 'Create database' }).click();
+  await page.getByText('economy.db').waitFor();
+  await page.getByLabel('Name').fill('economy');
+  await page.getByRole('button', { name: 'Create database' }).click();
+  await page.getByText('That file already exists.').waitFor();
+  await page.screenshot({ path: 'screenshots/databases-one.png' });
+
   // Installing software, with stand-in replies so no download is needed.
   const reply = body => route => route.fulfill({ json: body });
   await page.route('**/api/admin/software', reply({ software: [{ id: 'vanilla', name: 'Vanilla', available: true }], eula: '' }));

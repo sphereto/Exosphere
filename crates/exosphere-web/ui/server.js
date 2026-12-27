@@ -8,12 +8,14 @@ function frame(s, page, template = page) {
         const t = a.textContent.trim().toLowerCase();
         if (t === 'console')
             a.href = '#' + s.id;
-        else if (['files', 'startup', 'backups', 'network', 'schedules', 'users', 'players', 'activity', 'settings', 'metrics'].includes(t))
+        else if (['files', 'startup', 'backups', 'network', 'schedules', 'users', 'players', 'activity', 'settings', 'metrics', 'databases'].includes(t))
             a.href = `#${s.id}/${t}`;
         else
             a.hidden = true;
         if ((t === 'network' || t === 'players') && s.kind === 'custom')
             a.hidden = true; // as in the bot pages
+        if (t === 'databases' && !s.permissions.includes('files.read'))
+            a.hidden = true;
         if (t === 'metrics' && !s.permissions.includes('metrics.read'))
             a.hidden = true;
         a.classList.toggle('on', t === (page === 'editor' ? 'files' : page));
@@ -172,7 +174,7 @@ async function route() {
         location.hash = '';
         return;
     }
-    const other = { metrics: metricsPage, startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage, settings: settingsPage, activity: activityPage, players: playersPage };
+    const other = { databases: databasesPage, metrics: metricsPage, startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage, settings: settingsPage, activity: activityPage, players: playersPage };
     const sub = Object.hasOwn(other, page ?? '') ? other[page] : undefined;
     if (sub)
         return sub(s);

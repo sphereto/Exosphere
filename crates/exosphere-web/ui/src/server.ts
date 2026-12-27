@@ -6,8 +6,9 @@ function frame(s: Server, page: string, template = page) {
   $$('.search, [aria-label=Notifications]').forEach((e: any) => e.hidden = true);
   $$('.tabs a').forEach((a: any) => {
     const t = a.textContent.trim().toLowerCase();
-    if (t === 'console') a.href = '#' + s.id; else if (['files', 'startup', 'backups', 'network', 'schedules', 'users', 'players', 'activity', 'settings', 'metrics'].includes(t)) a.href = `#${s.id}/${t}`; else a.hidden = true;
+    if (t === 'console') a.href = '#' + s.id; else if (['files', 'startup', 'backups', 'network', 'schedules', 'users', 'players', 'activity', 'settings', 'metrics', 'databases'].includes(t)) a.href = `#${s.id}/${t}`; else a.hidden = true;
     if ((t === 'network' || t === 'players') && s.kind === 'custom') a.hidden = true; // as in the bot pages
+    if (t === 'databases' && !s.permissions.includes('files.read')) a.hidden = true;
     if (t === 'metrics' && !s.permissions.includes('metrics.read')) a.hidden = true;
     a.classList.toggle('on', t === (page === 'editor' ? 'files' : page));
   });
@@ -124,7 +125,7 @@ async function route() {
   if (!id) return servers();
   const s = (await api('/api/servers')).servers.find((x: any) => x.id === id);
   if (!s) { location.hash = ''; return; }
-  const other = { metrics: metricsPage, startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage, settings: settingsPage, activity: activityPage, players: playersPage };
+  const other = { databases: databasesPage, metrics: metricsPage, startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage, settings: settingsPage, activity: activityPage, players: playersPage };
   const sub = Object.hasOwn(other, page ?? '') ? (other as Record<string, any>)[page] : undefined;
   if (sub) return (sub as (s: any) => unknown)(s);
   return page === 'files' ? filesPage(s, decodeURIComponent(dir)) : page === 'install' && me.is_admin && s.kind === 'java' ? installPage(s) : (consolePage(s), eulaCard(s), installLink(s));

@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- A **Databases** tab for SQLite: find, create, download and delete database files. The panel does not open them.
 - Zip files can be unzipped from the files page. Existing files are never overwritten.
 - An **Accounts** page for the administrator: disable and enable users, set a password and reset two-factor.
 - Email can be set up, tested and turned off from **Panel settings**.

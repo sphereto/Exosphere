@@ -275,3 +275,79 @@ async function installPage(s: Server) {
   };
   await software.onchange(new Event('change'));
 }
+
+const isDatabase = (name: string) => /\.(db|sqlite|sqlite3)$/i.test(name);
+
+/** The SQLite files where plugins keep them. The panel never opens one: a file
+ *  a plugin controls is only listed, downloaded or deleted. */
+async function databasesPage(s: Server) {
+  frame(s, 'databases', 'activity');
+  const wrap = $('.wrap');
+  while (wrap.children.length > 1) wrap.lastElementChild.remove();
+  const can = (p: string) => s.permissions.includes(p);
+  const table = el('table', 'tbl'), scroll = el('div', 'scroll-x'), status = el('p', 'muted');
+  status.setAttribute('role', 'status');
+  status.textContent = 'Looking for database files…';
+  scroll.append(table);
+  const card = statCard('SQLite databases', el('p', 'muted', 'Stop the server before downloading or deleting one, or recent changes may be missing.'), scroll, status);
+  wrap.append(card);
+
+  // The server folder, plugins, config and mods, and one level inside those.
+  const found: any[] = [], folders = [''], queue = [''];
+  let looked = 0;
+  while (queue.length && looked < 80) {
+    const dir = queue.shift() as string;
+    looked++;
+    const { entries } = await api(fileApi(s, dir));
+    for (const e of entries) {
+      const path = dir ? `${dir}/${e.name}` : e.name;
+      if (!e.is_dir) { if (isDatabase(e.name)) found.push({ ...e, path }); continue; }
+      const top = path.split('/')[0];
+      if (['plugins', 'config', 'mods', 'data'].includes(top) && path.split('/').length <= 2) { folders.push(path); queue.push(path); }
+    }
+  }
+  if (!card.isConnected) return;
+
+  const head = el('tr');
+  head.append(...['File', 'Size', 'Modified', 'Actions'].map(t => el('th', '', t)));
+  table.append(head);
+  for (const f of found) {
+    const tr = el('tr'), acts = el('div', 'acts'), last = el('td');
+    const download = el('a', 'btn sm', 'Download');
+    download.href = fileApi(s, f.path, '/download');
+    download.setAttribute('aria-label', 'Download ' + f.path);
+    acts.append(download);
+    if (can('files.delete')) {
+      const remove = ds.button('Delete', 'danger', true);
+      remove.setAttribute('aria-label', 'Delete ' + f.path);
+      remove.onclick = async () => {
+        if (!await ds.confirm(`Delete ${f.path}? The data in it is lost unless you have a backup.`, 'Delete')) return;
+        try { await api(`/api/servers/${s.id}/files/delete`, { path: f.path }); await route(); } catch (e) { fail(e); }
+      };
+      acts.append(remove);
+    }
+    last.append(acts);
+    tr.append(el('td', 'mono', f.path), el('td', '', sizeText(f.size)), el('td', '', f.modified ? new Date(f.modified * 1000).toLocaleString() : '—'), last);
+    table.append(tr);
+  }
+  status.textContent = found.length ? '' : 'No database files yet. Plugins that use SQLite make their own when they first run.';
+  if (queue.length) status.textContent += ' There are too many folders to look through all of them; use Files for the rest.';
+
+  if (!can('files.write')) return;
+  const where = el('select'), name = el('input'), create = ds.button('Create database', 'primary');
+  for (const dir of folders) where.add(new Option(dir || 'Server folder', dir));
+  name.maxLength = 40;
+  create.onclick = async () => {
+    if (!/^[A-Za-z0-9_-]+$/.test(name.value)) { status.textContent = 'Use letters, numbers, - and _ for the name.'; return; }
+    const path = (where.value ? where.value + '/' : '') + name.value + '.db';
+    create.disabled = true;
+    try {
+      const { entries } = await api(fileApi(s, where.value));
+      if (entries.some((e: any) => e.name.toLowerCase() === (name.value + '.db').toLowerCase())) throw new Error('That file already exists.');
+      // An empty file is a valid, empty SQLite database.
+      await api(fileApi(s, path, '/content'), new Blob([]));
+      await route();
+    } catch (e) { status.textContent = (e as Error).message; create.disabled = false; }
+  };
+  wrap.append(statCard('New database', ds.field('Name', name), ds.field('Folder', where), create));
+}
