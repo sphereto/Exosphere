@@ -9,40 +9,28 @@ Licence: AGPL-3.0-only (see `LICENSE`) plus attribution terms (see `NOTICE`).
 
 ## Status
 
-This repository holds the panel's backend, built up in steps: sign-in and
-permissions, servers, power and console, files, players, settings, network,
-activity, backups and schedules. There is no production UI yet, and the Windows
-runtime has not been verified (see below).
+Pre-release. The panel runs on Windows as a service, with each Java server under
+its own restricted account, and has a web UI for everyday work: sign-in with
+two-factor, console with live figures, files, players, backups, schedules,
+users and accounts, network, startup, metrics, server software, SQLite database
+files, panel and email settings, and HTTPS (your certificate or Let's Encrypt).
+See `docs/ROADMAP.md` for what is left.
 
 | Crate | What it is |
 | --- | --- |
-| `exosphere-core` | Permission model (26 keys, deny by default), path sandbox, resource limits, launch specs, the agent command list and its validation |
-| `exosphere-supervisor` | Runs one server: console ring buffer, safe command sending, clean stop then tree kill, Job Object limits on Windows |
-| `exosphere-auth` | Password hashing (Argon2id), TOTP 2FA, recovery codes, session tokens and expiry, login throttling. Pure logic, no database |
-| `exosphere-store` | SQLite storage: sign-in flow (password, 2FA, sessions), admin actions, servers, owners, subuser permissions, audit log |
-| `exosphere-web` | The HTTP API and the `exosphere-panel` program: public door for users, loopback-only admin door for the host PC (see `docs/API.md`) |
-| `exosphere-agent` | The elevated-agent protocol: `AgentLink`, a `LocalAgent` that creates server folders, and a recording test double. Everything else returns Unsupported for now (`docs/AGENT.md`) |
-| `exosphere-files` | Safe file operations inside one server's folder: list, read, atomic write, rename, delete, zip extraction; links and junctions refused (`docs/FILES.md`) |
-| `exosphere-players` | Reads and edits Minecraft player-list files (Java whitelist, ops, bans; Bedrock allowlist, permissions) (`docs/PLAYERS.md`) |
-| `exosphere-backups` | Zip backups of one server's folder with checksums, quotas, lock and all-or-nothing restore (`docs/BACKUPS.md`) |
-| `exosphere-schedules` | Cron, the schedule and task model, and a deterministic runner driven by the clock the caller passes (`docs/SCHEDULES.md`) |
-| `exosphere-poc` | Runs one server and streams its console over a WebSocket, checking permissions on every message |
+| `exosphere-web` | The HTTP API, the web UI and the `exosphere-panel` program: a public door for users and an admin door on this PC only (`docs/API.md`) |
+| `exosphere-agent` | The elevated service that creates server accounts and runs servers, the installer and the setup wizard (`docs/AGENT.md`) |
+| `exosphere-supervisor` | Runs one server: console, safe commands, clean stop, Job Object limits |
+| `exosphere-store`, `exosphere-auth` | SQLite storage; passwords, two-factor and sessions |
+| `exosphere-files`, `-players`, `-backups`, `-schedules` | The features of those names (`docs/`) |
+| `exosphere-software`, `exosphere-mail` | Server downloads; email |
+| `exosphere-core` | Permissions, path rules, limits and shared types |
+| `exosphere-poc` | An early single-server test tool, not for exposing to a network |
 
-## Getting started (install and usage)
+## Install
 
-```text
-set EXO_POC_ADMIN_TOKEN=<random, 16+ characters>
-set EXO_POC_VIEWER_TOKEN=<optional, console.view only>
-cargo run -p exosphere-poc -- --dir C:\servers\test --kind java ^
-    --java "C:\Program Files\Java\jdk-21\bin\java.exe" --jar server.jar ^
-    --memory-mib 2048 --cpus 2
-```
-
-Other kinds: `--kind bedrock --exe bedrock_server.exe`, and
-`--kind custom --cmd "node index.js"`. Type in the terminal to send console
-commands. Ctrl-C stops the server cleanly. The WebSocket is
-`ws://127.0.0.1:8750/console?token=...`; it only binds to loopback and has no
-sign-in beyond the token, so it is a test tool, not something to expose.
+Get a Windows build (below), then run `exosphere-setup.exe` as administrator.
+Open the admin address it shows. For HTTPS, run it with `--advanced`.
 
 ## Email
 
@@ -59,29 +47,14 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
 
 ## What is verified
 
-- **Linux, automated:** 39 core tests, 15 supervisor tests, 11 WebSocket and
-  permission tests, 28 auth tests (including the RFC 4226 and RFC 6238 test
-  vectors), 26 sign-in and storage tests, 17 invitation and password-reset
-  tests, 15 server-access tests, 9 mail tests (against a fake SMTP server) and
-  35 HTTP API tests. The panel binary was also run for real with its real SMTP
-  sender against a local mail sink: invite, accept, forgotten password and reset
-  all worked end to end.
-- **Not tested:** sending through a real provider over TLS or STARTTLS (the
-  tests use an unencrypted local sink), and the Windows runtime.
-- **Windows, CI:** the maintainer reports that the workspace compiles and the
-  CI tests pass on `windows-latest`. The process tests that need `/bin/sh` are
-  unix-only and do not run there.
-- **Windows, runtime: not verified.** The Job Object limits, junction
-  detection and everything in `docs/POC-RUNBOOK.md` have not been run on a real
-  Windows machine yet.
-- **Web UI:** sign-in, two-factor, the server list, console, files, editor, startup, backups, network, schedules, users, players, activity, settings, account and new server (admin door) are at `/`; invite and reset links work. Other pages are not wired yet.
-- **Not built yet:** the elevated agent that creates per-server Windows
-  accounts (agent `StartProcess` and the other commands), NTFS quotas,
-  host metrics and other
-  server routes, the production UI. Power, console, Startup, Files, Players,
-  Settings, Network, Activity, Backups and Schedules routes exist but run servers under the panel's own
-  account for now: see `docs/API.md`. Firewall rules for allocated ports are
-  written but unverified on Windows.
+- **CI, Linux and Windows:** formatting, Clippy, the Rust tests, and a browser
+  test that drives the real panel (`docs/CI.md`).
+- **CI, Windows only:** service install, setup wizard, HTTPS and firewall,
+  account isolation, and a real Minecraft server that is downloaded, started,
+  given a command and stopped.
+- **Not yet verified:** joining from the game, starting again after a restart of
+  the PC, Let's Encrypt itself, a real mail provider, access from the internet,
+  and Bedrock servers. `docs/WINDOWS-TEST.md` is the checklist.
 
 ## Contributing
 

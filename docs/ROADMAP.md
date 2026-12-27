@@ -1,39 +1,26 @@
 # Roadmap
 
-What is left, in the order it is planned. Nothing here is a promise of a date.
+What is left before and after a first release. Nothing here is a promise of a date.
 
-1. **Agent service.** Written: protocol, pipe, key file, service, the
-   `--agent-service` panel option, graceful stop of the panel and of the
-   servers it runs, and deleting a server's account and, if asked, its files.
-   Tested in CI only: it needs trying on a real PC.
-2. **Start servers under their own accounts**, with Job Object limits. Written
-   and used by the panel with `--agent-service`, including CPU and memory
-   graphs (saved across restarts). Needs trying on a real PC.
-3. **HTTPS** and safe access from the internet. Written: HTTPS from a
-   certificate you provide or one from Let's Encrypt (`docs/HTTPS.md`), firewall
-   rules, and the advanced wizard asking. Automatic certificates have not been
-   tried against Let's Encrypt or on Windows.
-   Server software (Mojang and Paper) can be downloaded and installed.
-4. **Easy install with a setup wizard** (below). Written: a console
-   wizard, `exosphere-setup`, which installs the panel as a service and, in
-   advanced setup, asks about the firewall and HTTPS. Not yet: a browser
-   wizard.
-5. **Web pages** for the features that have none yet.
+## Before the first release
 
-## Easy install with a setup wizard
+1. Run `docs/WINDOWS-TEST.md` on a real PC and fix what it finds.
+2. Get the things CI cannot check working: joining from the game, restart of the
+   PC, Let's Encrypt, a real mail provider and access from the internet.
+3. Tag `v0.1.0`; the build workflow publishes the release.
 
-Goal: download one installer, approve one admin prompt, and finish in the
-browser without editing files or typing commands.
+## After it
 
-**Quick setup (default).** The installer adds the panel and agent as services
-and opens the browser. The wizard asks only for an administrator name,
-password and two-factor code. It picks the servers folder, suggests a memory,
-CPU and disk budget from this PC, finds Java or offers to install it, and can
-create a first server. Accepting the Minecraft EULA stays your own tick box.
+- **Installer:** one download that needs no command line and opens the browser
+  by itself. Today `exosphere-setup.exe` is a console wizard.
+- **Creating a first server** as part of first-run setup.
+- **Bedrock** server downloads and a test with a real Bedrock server.
+- **Network traffic and players online** in Metrics, which are not measured.
+- **SQLite table viewing.** It needs care: the files belong to the server, so
+  opening one in the panel is a security risk.
 
-**Advanced setup (optional).** The same wizard with every choice shown: folder,
-budget, ports, hostname and HTTPS, email, backup limits and firewall rules.
-Everything can be changed later.
+## Rules that stay
 
-Safety stays on in both: two-factor is required, and nothing is reachable from
-the internet until you turn it on.
+Two-factor is required for the administrator. Nothing is reachable from the
+internet until you turn it on. Accepting the Minecraft EULA stays the server
+owner's own choice.

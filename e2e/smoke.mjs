@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
-import { launch, signUp } from './panel.mjs';
+import { PASSWORD, launch, signUp } from './panel.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'exo-e2e-'));
 const exe = process.platform === 'win32' ? '.exe' : '';
@@ -36,7 +36,22 @@ function zipOf(name, text) {
 try {
   browser = await launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const { post, csrf } = await signUp(context, admin);
+  // A fresh panel offers to create the administrator, in the browser.
+  const first = await context.newPage();
+  for (let i = 0; ; i++) {
+    try { await first.goto(admin + '/'); break; }
+    catch (e) { if (i > 150) throw e; await first.waitForTimeout(200); }
+  }
+  await first.getByText('Welcome to Exosphere').waitFor();
+  await first.getByLabel('Username').fill('boss');
+  await first.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await first.getByLabel('Repeat the password').fill(PASSWORD);
+  await first.screenshot({ path: 'screenshots/first-run.png' });
+  await first.getByRole('button', { name: 'Create account' }).click();
+  await first.getByText('Welcome to Exosphere').waitFor({ state: 'detached' });
+  await first.screenshot({ path: 'screenshots/first-run-2fa.png' });
+  await first.close();
+  const { post, csrf } = await signUp(context, admin, { created: true });
   await post('/api/admin/servers', { id: 'survival', name: 'Survival', kind: 'java',
     memory_mib: 1024, cpu_cores: 1, disk_gib: 2, owner: null }, csrf);
   writeFileSync(join(dir, 'servers', 'survival', 'notes.txt'), 'hello');

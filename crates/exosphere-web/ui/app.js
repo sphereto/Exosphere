@@ -46,8 +46,37 @@ function submit(button, fn) {
     button.onclick = run;
     $$('input').forEach((i) => i.addEventListener('keydown', (e) => e.key === 'Enter' && run()));
 }
+/** Until there is an administrator, the admin door offers to create one. The
+ *  public door has no such route, so there the sign-in page stays. */
+async function firstRun() {
+    const d = await api('/api/setup').catch(() => null);
+    if (!d?.needed || !$('.auth'))
+        return;
+    $('.auth h1').textContent = 'Welcome to Exosphere';
+    $('.auth h1 + p').textContent = 'Create the administrator account. Two-factor sign-in is set up next.';
+    $('label[for=u]').textContent = 'Username';
+    $('.auth a').hidden = true;
+    const again = el('input');
+    again.type = 'password';
+    again.autocomplete = $('#p').autocomplete = 'new-password';
+    const go = $('.btn.go');
+    go.textContent = 'Create account';
+    go.before(ds.field('Repeat the password', again));
+    submit(go, async () => {
+        if ($('#p').value !== again.value)
+            throw new Error('The two passwords differ.');
+        const account = { username: $('#u').value, password: again.value };
+        await api('/api/setup', account);
+        const signed = await api('/api/login', account);
+        if (signed.status === 'must_enroll')
+            await enroll();
+        else
+            await route();
+    });
+}
 function login() {
     show('login');
+    firstRun();
     $('.auth a').href = '/reset';
     submit($('.btn.go'), async () => {
         const d = await api('/api/login', { username: $('#u').value, password: $('#p').value });

@@ -294,7 +294,7 @@ async fn run() -> Result<(), String> {
         eprintln!("warning: servers run under THIS account, not their own, unless the agent service runs them (--agent-service). Give console, files and startup permissions only to people you would let run a program on this PC. Servers also stop when the panel stops.");
     }
     if admins == 0 {
-        eprintln!("no administrator yet: POST /api/setup on the admin door to create one");
+        eprintln!("no administrator yet: open the admin door in a browser to create one");
     }
 
     if args.cfg.runtime.is_some() {

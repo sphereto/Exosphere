@@ -3,6 +3,8 @@
 import { createHmac } from 'node:crypto';
 import { chromium } from 'playwright-core';
 
+export const PASSWORD = 'correct horse battery staple 9';
+
 /** The installed Chrome, or the one CHROME_PATH names. */
 export const launch = () => chromium.launch(process.env.CHROME_PATH
   ? { executablePath: process.env.CHROME_PATH, args: ['--no-sandbox', '--no-zygote'] }
@@ -20,7 +22,7 @@ function totp(secret) {
 }
 
 /** Waits for the panel, creates the administrator and signs in with 2FA. */
-export async function signUp(context, admin) {
+export async function signUp(context, admin, { created = false } = {}) {
   const post = async (path, data, csrf) => {
     const reply = await context.request.post(admin + path,
       { data, timeout: 600000, headers: { origin: admin, ...(csrf && { 'x-csrf-token': csrf }) } });
@@ -31,8 +33,8 @@ export async function signUp(context, admin) {
     try { await context.request.get(admin + '/'); break; }
     catch (e) { if (i > 150) throw e; await new Promise(r => setTimeout(r, 200)); }
   }
-  const account = { username: 'boss', password: 'correct horse battery staple 9' };
-  await post('/api/setup', account);
+  const account = { username: 'boss', password: PASSWORD };
+  if (!created) await post('/api/setup', account);
   await post('/api/login', account);
   const { secret } = await post('/api/2fa/start', {});
   const { csrf } = await post('/api/2fa/confirm', { code: totp(secret) });
