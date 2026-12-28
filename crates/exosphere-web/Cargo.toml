@@ -43,7 +43,7 @@ x509-parser = "0.18"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
 futures-util = "0.3.34"
 tempfile = "3.27.0"
-tokio-tungstenite = "0.29.0"
+tokio-tungstenite = "0.30.0"
 zip = { version = "9", default-features = false }
 tower = { version = "0.5.3", features = ["util"] }
 base64 = "0.22"
