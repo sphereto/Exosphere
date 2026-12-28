@@ -7,22 +7,29 @@ import { launch, signUp } from './panel.mjs';
 
 const admin = process.env.PANEL_URL || 'http://127.0.0.1:18747';
 mkdirSync('screenshots', { recursive: true });
+const bedrock = process.env.KIND === 'bedrock';
 const browser = await launch();
 let page;
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const { post, csrf } = await signUp(context, admin);
-  await post('/api/admin/servers', { id: 'ci', name: 'CI', kind: 'java',
+  await post('/api/admin/servers', { id: 'ci', name: 'CI', kind: bedrock ? 'bedrock' : 'java',
     memory_mib: 2048, cpu_cores: 2, disk_gib: 5, owner: null }, csrf);
-  if (!process.env.SKIP_INSTALL)
-    await post('/api/admin/servers/ci/software', { software: 'vanilla', version: '1.21.4', accept_eula: true }, csrf);
+  if (!process.env.SKIP_INSTALL) {
+    // Mojang offers only the current Bedrock version, so ask which it is.
+    const software = bedrock ? 'bedrock' : 'vanilla';
+    const version = bedrock
+      ? (await (await context.request.get(`${admin}/api/admin/software/bedrock/versions`)).json()).versions[0].id
+      : '1.21.4';
+    await post('/api/admin/servers/ci/software', { software, version, accept_eula: true }, csrf);
+  }
 
   page = await context.newPage();
   await page.goto(`${admin}/#ci`);
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   const log = page.locator('.log');
   const see = (text, seconds) => log.getByText(text).first().waitFor({ timeout: seconds * 1000 });
-  await see(process.env.READY_TEXT || /Done \(/, 420);
+  await see(process.env.READY_TEXT || (bedrock ? /Server started/ : /Done \(/), 420);
   await page.getByPlaceholder('Type a command').fill('list');
   await page.keyboard.press('Enter');
   await see(process.env.REPLY_TEXT || /players online/, 30);

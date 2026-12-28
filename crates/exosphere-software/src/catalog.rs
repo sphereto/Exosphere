@@ -18,15 +18,17 @@ pub const MAX_JAR: u64 = 512 << 20;
 pub enum Software {
     Vanilla,
     Paper,
+    Bedrock,
 }
 
 impl Software {
-    pub const ALL: [Software; 2] = [Software::Vanilla, Software::Paper];
+    pub const ALL: [Software; 3] = [Software::Vanilla, Software::Paper, Software::Bedrock];
 
     pub fn id(self) -> &'static str {
         match self {
             Software::Vanilla => "vanilla",
             Software::Paper => "paper",
+            Software::Bedrock => "bedrock",
         }
     }
 
@@ -34,6 +36,7 @@ impl Software {
         match self {
             Software::Vanilla => "Minecraft (Mojang)",
             Software::Paper => "Paper",
+            Software::Bedrock => "Bedrock Dedicated Server",
         }
     }
 
@@ -87,6 +90,7 @@ pub struct Catalog {
     pub(crate) fetcher: Fetcher,
     pub(crate) vanilla_manifest: String,
     pub(crate) paper_api: String,
+    pub(crate) bedrock_links: String,
     cache: Mutex<Cache>,
 }
 
@@ -95,7 +99,15 @@ impl Catalog {
     /// reach its maker: PaperMC refuses requests without one.
     pub fn new(user_agent: &str) -> Self {
         Self::with(
-            Fetcher::new(user_agent, &[".mojang.com", ".papermc.io"]),
+            Fetcher::new(
+                user_agent,
+                &[
+                    ".mojang.com",
+                    ".papermc.io",
+                    ".minecraft.net",
+                    ".minecraft-services.net",
+                ],
+            ),
             VANILLA_MANIFEST,
             PAPER_API,
         )
@@ -106,6 +118,7 @@ impl Catalog {
         Self {
             fetcher,
             vanilla_manifest: vanilla_manifest.to_string(),
+            bedrock_links: crate::bedrock::LINKS.to_string(),
             paper_api: paper_api.trim_end_matches('/').to_string(),
             cache: Mutex::new(HashMap::new()),
         }
@@ -129,6 +142,11 @@ impl Catalog {
         let list = match software {
             Software::Vanilla => self.vanilla_versions(include_snapshots).await?,
             Software::Paper => self.paper_versions(include_snapshots).await?,
+            // Mojang lists only the current one.
+            Software::Bedrock => vec![Version {
+                id: self.bedrock_current().await?.version,
+                kind: Kind::Release,
+            }],
         };
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         cache.insert(key, (Instant::now(), list.clone()));
@@ -138,6 +156,17 @@ impl Catalog {
     /// Finds `version`, and the file that is its server.
     pub async fn resolve(&self, software: Software, version: &str) -> Result<Resolved, Error> {
         match software {
+            Software::Bedrock => {
+                let current = self.bedrock_current().await?;
+                if current.version == version {
+                    Ok(current)
+                } else {
+                    Err(Error::Data(format!(
+                        "only {} is offered now",
+                        current.version
+                    )))
+                }
+            }
             Software::Vanilla => self.vanilla_resolve(version).await,
             Software::Paper => self.paper_resolve(version).await,
         }
@@ -153,6 +182,9 @@ impl Catalog {
     ) -> Result<Installed, Error> {
         if file_name.is_empty() || file_name.contains(['/', '\\']) {
             return Err(Error::Io(format!("{file_name:?} is not a file name")));
+        }
+        if resolved.software == Software::Bedrock {
+            return self.install_bedrock(resolved, dir).await;
         }
         let io = |what: &str, e: std::io::Error| Error::Io(format!("{what}: {e}"));
         let (dest, partial) = (

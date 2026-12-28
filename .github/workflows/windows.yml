@@ -41,6 +41,10 @@ jobs:
       - run: ./scripts/ci/${{ matrix.name }}.ps1
         shell: pwsh
   real-server:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [java, bedrock]
     needs: build
     runs-on: windows-latest
     timeout-minutes: 20
@@ -59,9 +63,11 @@ jobs:
         working-directory: e2e
       - run: ./scripts/ci/real-server.ps1
         shell: pwsh
+        env:
+          KIND: ${{ matrix.kind }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: screenshots-real-server
+          name: screenshots-real-server-${{ matrix.kind }}
           path: e2e/screenshots
           retention-days: 14

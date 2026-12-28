@@ -37,6 +37,8 @@ pub struct Expect {
 pub enum Sum {
     Sha1(String),
     Sha256(String),
+    /// The publisher gives none.
+    Unpublished,
 }
 
 /// What was written.
@@ -294,6 +296,7 @@ impl Fetcher {
         let good = match &expect.sum {
             Sum::Sha1(want) => want.eq_ignore_ascii_case(&sha1),
             Sum::Sha256(want) => want.eq_ignore_ascii_case(&sha256),
+            Sum::Unpublished => true,
         };
         if !good {
             return Err(Error::Checksum);

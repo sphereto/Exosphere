@@ -63,7 +63,15 @@ async fn publisher_with(dir: &std::path::Path, gate: Option<Gate>) -> Catalog {
         {"id": "1.21.5-pre1", "type": "snapshot", "url": format!("{base}/version")}
     ]})
     .to_string();
+    let links = json!({"result": {"links": [{"downloadType": "serverBedrockWindows",
+        "downloadUrl": format!("{base}/bedrock-server-1.2.3.4.zip")}]}})
+    .to_string();
     let app = Router::new()
+        .route("/links", get(move || async move { links }))
+        .route(
+            "/bedrock-server-1.2.3.4.zip",
+            get(|| async { bedrock_zip() }),
+        )
         .route("/manifest", get(move || async move { manifest }))
         .route("/version", get(move || async move { description }))
         .route(
@@ -82,6 +90,7 @@ async fn publisher_with(dir: &std::path::Path, gate: Option<Gate>) -> Catalog {
     let fetcher =
         Fetcher::with_roots("exosphere-test (test@example.test)", &["localhost"], roots).any_port();
     Catalog::with(fetcher, &format!("{base}/manifest"), &base)
+        .bedrock_links_at(&format!("{base}/links"))
 }
 
 fn config(dir: &std::path::Path, contact: Option<&str>) -> WebConfig {
@@ -336,5 +345,57 @@ async fn only_the_owner_accepts_the_eula() {
     assert_eq!(alice.get(eula).body["needed"], true);
     let r = alice.post_csrf(eula, json!({}));
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(alice.get(eula).body["needed"], false);
+}
+
+/// A tiny stand-in for Mojang's zip.
+fn bedrock_zip() -> Vec<u8> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, text) in [
+        ("bedrock_server", "program"),
+        ("bedrock_server.exe", "program"),
+        ("server.properties", "from-the-zip"),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bedrock_is_unpacked_keeps_settings_and_waits_for_the_owner() {
+    let tmp = tempfile::tempdir().unwrap();
+    let w = World::new(config(tmp.path(), None));
+    w.shared.use_catalog(publisher(tmp.path()).await);
+    let (mut admin, ..) = bootstrap(&w);
+    make_user(&mut admin, "alice");
+    let mut alice = login_user(&w, "alice");
+    let r = admin.post_csrf(
+        "/api/admin/servers",
+        json!({"id": "survival", "name": "Survival", "kind": "bedrock",
+            "memory_mib": 1024, "cpu_cores": 1, "disk_gib": 2, "owner": "alice"}),
+    );
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let folder = tmp.path().join("servers/survival");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("server.properties"), "mine").unwrap();
+
+    let body = json!({"software": "bedrock", "version": "1.2.3.4"});
+    let r = admin.post_csrf(INSTALL, body);
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let read = |f: &str| std::fs::read_to_string(folder.join(f)).unwrap();
+    assert_eq!(read("bedrock_server.exe"), "program");
+    assert_eq!(read("server.properties"), "mine");
+    assert!(!folder.join(".bedrock.new").exists() && !folder.join(".bedrock.download").exists());
+
+    // Not the administrator's to accept, so it cannot start yet.
+    let start = json!({"action": "start"});
+    let r = alice.post_csrf("/api/servers/survival/power", start);
+    assert_ne!(r.status, StatusCode::OK, "{:?}", r.body);
+    let eula = "/api/servers/survival/eula";
+    assert_eq!(alice.get(eula).body["needed"], true);
+    assert_eq!(alice.post_csrf(eula, json!({})).status, StatusCode::OK);
     assert_eq!(alice.get(eula).body["needed"], false);
 }

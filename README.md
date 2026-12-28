@@ -54,7 +54,7 @@ as a GitHub release. The zip includes a SHA-256 file to check the download.
   given a command and stopped.
 - **Not yet verified:** joining from the game, starting again after a restart of
   the PC, Let's Encrypt itself, a real mail provider, access from the internet,
-  and Bedrock servers. `docs/WINDOWS-TEST.md` is the checklist.
+  and joining a Bedrock server from the game. `docs/WINDOWS-TEST.md` is the checklist.
 
 ## Contributing
 

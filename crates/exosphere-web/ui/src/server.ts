@@ -156,7 +156,7 @@ async function route() {
   const other = { databases: databasesPage, metrics: metricsPage, startup: startupPage, backups: backupsPage, network: networkPage, schedules: schedulesPage, users: usersPage, settings: settingsPage, activity: activityPage, players: playersPage };
   const sub = Object.hasOwn(other, page ?? '') ? (other as Record<string, any>)[page] : undefined;
   if (sub) return (sub as (s: any) => unknown)(s);
-  return page === 'files' ? filesPage(s, decodeURIComponent(dir)) : page === 'limits' && me.is_admin ? limitsPage(s) : page === 'install' && me.is_admin && s.kind === 'java' ? installPage(s) : (consolePage(s), eulaCard(s), installLink(s), limitsLink(s));
+  return page === 'files' ? filesPage(s, decodeURIComponent(dir)) : page === 'limits' && me.is_admin ? limitsPage(s) : page === 'install' && me.is_admin && s.kind !== 'custom' ? installPage(s) : (consolePage(s), eulaCard(s), installLink(s), limitsLink(s));
 }
 // A new emailed link in the same tab only changes the part after #, so load it afresh.
 addEventListener('hashchange', () => linked ? location.reload() : $('.auth') || route().catch(fail));

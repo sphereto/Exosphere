@@ -8,6 +8,7 @@
 //! gives before it is used; and the file is put in place all-or-nothing, with
 //! the one it replaces kept as `<name>.previous`.
 
+mod bedrock;
 mod catalog;
 mod fetch;
 mod paper;

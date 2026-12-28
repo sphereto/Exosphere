@@ -14,7 +14,8 @@ What is left before and after a first release. Nothing here is a promise of a da
 - **Installer:** one download that needs no command line and opens the browser
   by itself. Today `exosphere-setup.exe` is a console wizard.
 - **Creating a first server** as part of first-run setup.
-- **Bedrock** server downloads and a test with a real Bedrock server.
+- **Bedrock:** joining from the game, and a version list beyond the current one
+  (Mojang publishes only that).
 - **Network traffic and players online** in Metrics, which are not measured.
 - **SQLite table viewing.** It needs care: the files belong to the server, so
   opening one in the panel is a security risk.

@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Bedrock Dedicated Server can be installed and updated from **Server software**. Updates keep worlds, `server.properties`, the allowlist and permissions.
 - A first-run page: on a fresh install the admin door offers to create the administrator, then set up two-factor.
 - The console page shows uptime, CPU, memory, storage and port beside the console.
 - The administrator can change a server’s limits and owner from the web UI.

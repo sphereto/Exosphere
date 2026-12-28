@@ -25,9 +25,9 @@ use serde_json::{json, Value};
 
 /// File name of the official Bedrock Dedicated Server program.
 #[cfg(windows)]
-const BEDROCK_PROGRAM: &str = "bedrock_server.exe";
+pub(crate) const BEDROCK_PROGRAM: &str = "bedrock_server.exe";
 #[cfg(not(windows))]
-const BEDROCK_PROGRAM: &str = "bedrock_server";
+pub(crate) const BEDROCK_PROGRAM: &str = "bedrock_server";
 
 /// What the host provides for running servers. Without it the panel manages
 /// accounts and permissions but cannot start anything.
@@ -133,6 +133,14 @@ pub(crate) fn launch_spec(
                 return Err(RunError::NotStartable(format!(
                     "{BEDROCK_PROGRAM} is not in the server's folder"
                 )));
+            }
+            // Written by an install the owner has not yet agreed to.
+            if std::fs::read_to_string(dir.join("eula.txt"))
+                .is_ok_and(|t| !t.lines().any(|l| l.trim() == "eula=true"))
+            {
+                return Err(RunError::NotStartable(
+                    "the server's owner has to accept the Minecraft EULA first".into(),
+                ));
             }
             Ok(launch::bedrock_spec(&exe, &dir))
         }

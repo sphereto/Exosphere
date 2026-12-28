@@ -204,7 +204,7 @@ async function hostPage() {
 }
 /** Shown on the console until the Minecraft EULA is accepted. */
 async function eulaCard(s) {
-    if (s.kind !== 'java')
+    if (s.kind === 'custom')
         return;
     const d = await api(`/api/servers/${s.id}/eula`).catch(() => null);
     const wrap = $('.wrap');
@@ -237,7 +237,7 @@ async function eulaCard(s) {
 }
 /** The administrator's way in from a Java server's console. */
 function installLink(s) {
-    if (!me.is_admin || s.kind !== 'java' || location.hash !== '#' + s.id)
+    if (!me.is_admin || s.kind === 'custom' || location.hash !== '#' + s.id)
         return;
     const b = ds.button('Server software', 'secondary', true);
     b.onclick = () => location.hash = s.id + '/install';
@@ -261,7 +261,7 @@ async function installPage(s) {
     try {
         const [list, state] = await Promise.all([api('/api/admin/software'), api(`/api/servers/${s.id}/eula`)]);
         eula = state;
-        for (const item of list.software) {
+        for (const item of list.software.filter((i) => (i.id === 'bedrock') === (s.kind === 'bedrock'))) {
             const option = new Option(item.available ? item.name : item.name + ' (needs a contact address)', item.id);
             option.disabled = !item.available;
             software.add(option);

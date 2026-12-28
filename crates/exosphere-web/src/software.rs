@@ -169,7 +169,12 @@ pub(crate) async fn install(
             "only the server's owner can accept the Minecraft EULA",
         ));
     }
-    if server.kind != ServerKind::Java {
+    let wanted = if software == Software::Bedrock {
+        ServerKind::Bedrock
+    } else {
+        ServerKind::Java
+    };
+    if server.kind != wanted {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "only Java servers can have this software installed",
@@ -209,15 +214,20 @@ pub(crate) async fn install(
         .await
         .map_err(software_err)?;
     let target = folder.clone();
-    tokio::task::spawn_blocking(move || if mine { write_eula(&target) } else { Ok(()) })
-        .await
-        .map_err(|e| ApiError::internal(&e))?
-        .map_err(|e| {
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("the software is installed, but eula.txt could not be written: {e}"),
-            )
-        })?;
+    let bedrock = software == Software::Bedrock;
+    tokio::task::spawn_blocking(move || match (mine, bedrock) {
+        (true, _) => write_eula(&target),
+        (false, true) => await_eula(&target),
+        (false, false) => Ok(()),
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))?
+    .map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("the software is installed, but eula.txt could not be written: {e}"),
+        )
+    })?;
     let detail = format!(
         "{} {}{}, sha256 {}",
         software.id(),
@@ -254,6 +264,16 @@ pub(crate) async fn install(
             "java_major": resolved.java_major,
         }),
     ))
+}
+
+/// Records that the owner has yet to accept, which keeps the server from
+/// starting. An earlier answer is left alone.
+fn await_eula(folder: &FsPath) -> Result<(), FileError> {
+    let root = FileRoot::new(folder.to_path_buf(), FileLimits::default())?;
+    match root.read("eula.txt") {
+        Err(FileError::NotFound) => root.write("eula.txt", b"eula=false\n"),
+        other => other.map(|_| ()),
+    }
 }
 
 /// Whether this person is the one who accepts for the server: its owner, or an
@@ -294,7 +314,7 @@ async fn eula_of(
         .cfg
         .runtime
         .as_ref()
-        .filter(|_| server.kind == ServerKind::Java);
+        .filter(|_| server.kind != ServerKind::Custom);
     let runtime = runtime.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not found"))?;
     Ok((
         runtime.data_root.join(&server.id),
@@ -309,7 +329,11 @@ pub(crate) async fn eula(
 ) -> Result<Response, ApiError> {
     let (folder, can_accept) = eula_of(&st, &headers, &id, false).await?;
     let jar = st.shared.cfg.runtime.as_ref().map(|r| folder.join(&r.jar));
-    let needed = jar.is_some_and(|j| j.is_file()) && !eula_accepted(&folder);
+    // Java: a jar that has not been accepted. Bedrock: only an install by
+    // someone else leaves the question open.
+    let bedrock = folder.join(crate::runtime::BEDROCK_PROGRAM).is_file();
+    let asked = jar.is_some_and(|j| j.is_file()) || (bedrock && folder.join("eula.txt").is_file());
+    let needed = asked && !eula_accepted(&folder);
     Ok(ok(
         StatusCode::OK,
         json!({ "needed": needed, "can_accept": can_accept, "url": EULA_URL }),
